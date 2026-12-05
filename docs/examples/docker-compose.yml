@@ -1,0 +1,54 @@
+# 範例：把套件需要的服務跑起來。
+#
+#   docker compose up -d                     只啟動 Qdrant（電腦上已經有 Ollama 的話用這個）
+#   docker compose --profile ollama up -d    連 Ollama 一起啟動，並下載預設的兩個模型
+#
+# 埠號和已經在跑的服務衝突時，可以用 QDRANT_PORT、OLLAMA_PORT 換掉。
+
+services:
+  # 向量資料庫。套件需要 1.10 以上的版本。
+  qdrant:
+    image: qdrant/qdrant:latest
+    ports:
+      - "${QDRANT_PORT:-6333}:6333"
+    volumes:
+      - qdrant-data:/qdrant/storage
+    restart: unless-stopped
+
+  # 跑模型的服務。
+  ollama:
+    profiles: [ollama]
+    image: ollama/ollama:latest
+    ports:
+      - "${OLLAMA_PORT:-11434}:11434"
+    volumes:
+      - ollama-data:/root/.ollama
+    restart: unless-stopped
+    # 有 NVIDIA 顯示卡，而且裝了 NVIDIA Container Toolkit，把下面幾行開頭的 # 拿掉就會用顯示卡跑：
+    # deploy:
+    #   resources:
+    #     reservations:
+    #       devices:
+    #         - driver: nvidia
+    #           count: all
+    #           capabilities: [gpu]
+
+  # 只跑一次：等 Ollama 準備好之後，下載聊天模型和 embedding 模型，下載完就結束。
+  ollama-models:
+    profiles: [ollama]
+    image: ollama/ollama:latest
+    depends_on:
+      - ollama
+    environment:
+      OLLAMA_HOST: http://ollama:11434
+    entrypoint: ["/bin/sh", "-c"]
+    command:
+      - |
+        until ollama list > /dev/null 2>&1; do sleep 1; done
+        ollama pull llama3
+        ollama pull bge-m3
+    restart: "no"
+
+volumes:
+  qdrant-data:
+  ollama-data:

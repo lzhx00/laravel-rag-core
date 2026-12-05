@@ -1,0 +1,56 @@
+{
+    "name": "lzhx00/laravel-rag-core",
+    "description": "RAG core for Laravel: ingest documents into Qdrant and answer questions from them. Designed for Traditional Chinese documents.",
+    "type": "library",
+    "keywords": ["laravel", "rag", "qdrant", "llm", "ollama", "chinese"],
+    "license": "MIT",
+    "authors": [
+        {
+            "name": "lzhx00",
+            "email": "lzhx00@gmail.com"
+        }
+    ],
+    "require": {
+        "php": "^8.2",
+        "ext-curl": "*",
+        "ext-json": "*",
+        "ext-mbstring": "*",
+        "laravel/framework": "^12.0",
+        "phpoffice/phpspreadsheet": "^5.12",
+        "phpoffice/phpword": "^1.4",
+        "smalot/pdfparser": "^2.14"
+    },
+    "require-dev": {
+        "mockery/mockery": "^1.6",
+        "orchestra/testbench": "^10.0",
+        "phpunit/phpunit": "^11.5.50"
+    },
+    "suggest": {
+        "ext-gd": "Lets the vision OCR driver scale large images down before sending them."
+    },
+    "autoload": {
+        "psr-4": {
+            "Lzhx00\\RagCore\\": "src/"
+        }
+    },
+    "autoload-dev": {
+        "psr-4": {
+            "Lzhx00\\RagCore\\Tests\\": "tests/"
+        }
+    },
+    "extra": {
+        "laravel": {
+            "providers": [
+                "Lzhx00\\RagCore\\RagCoreServiceProvider"
+            ]
+        }
+    },
+    "scripts": {
+        "test": "phpunit"
+    },
+    "config": {
+        "sort-packages": true
+    },
+    "minimum-stability": "stable",
+    "prefer-stable": true
+}

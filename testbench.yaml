@@ -1,0 +1,10 @@
+# Lets the package's commands be run during development without a host project:
+#   vendor/bin/testbench rag:query "問題" --collection=...
+# Server addresses are not kept here; pass them in the environment
+# (CHAT_BASE_URL, EMBED_BASE_URL, QDRANT_BASE_URL).
+providers:
+  - Lzhx00\RagCore\RagCoreServiceProvider
+
+env:
+  - CACHE_STORE=file
+  - DB_CONNECTION=sqlite

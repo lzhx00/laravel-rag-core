@@ -1,0 +1,86 @@
+<?php
+
+namespace Lzhx00\RagCore\Rag;
+
+use Lzhx00\RagCore\Models\RagQuery;
+use Illuminate\Support\Facades\Log;
+use InvalidArgumentException;
+
+/**
+ * Feedback on an answer, by the id that came back with it (RagAnswer::$id).
+ *
+ * Whoever calls these is trusted: the core has no users or review steps. A host project that
+ * wants answers reviewed before they count keeps its own queue and calls this once approved.
+ *
+ * @param string|null $note  free text kept with the record (who judged it, why); not interpreted
+ */
+class RagFeedback
+{
+    public function __construct(private VerifiedAnswers $verified) {}
+
+    /** The answer was right. Similar questions will be given it as their first reference. */
+    public function markCorrect(int $id, ?string $note = null): RagQuery
+    {
+        return $this->judge($id, RagQuery::CORRECT, null, $note);
+    }
+
+    /** The answer was wrong, and this is the right one. Similar questions will be given the correction. */
+    public function correct(int $id, string $answer, ?string $note = null): RagQuery
+    {
+        if (trim($answer) === '') {
+            throw new InvalidArgumentException('The corrected answer is empty. Use markWrong() when there is no right answer to record.');
+        }
+
+        return $this->judge($id, RagQuery::CORRECTED, trim($answer), $note);
+    }
+
+    /** The answer was wrong. It is kept for review and never reused. */
+    public function markWrong(int $id, ?string $note = null): RagQuery
+    {
+        return $this->judge($id, RagQuery::WRONG, null, $note);
+    }
+
+    /** Take the feedback back; the record returns to unjudged. */
+    public function retract(int $id): RagQuery
+    {
+        return $this->judge($id, null, null, null);
+    }
+
+    private function judge(int $id, ?string $verdict, ?string $corrected, ?string $note): RagQuery
+    {
+        $query = RagQuery::find($id);
+        if ($query === null) {
+            throw new InvalidArgumentException("There is no recorded answer with id {$id}.");
+        }
+
+        $wasStored  = in_array($query->verdict, [RagQuery::CORRECT, RagQuery::CORRECTED], true);
+        $willStore  = in_array($verdict, [RagQuery::CORRECT, RagQuery::CORRECTED], true);
+
+        // The question's vector is stored before the record says "confirmed". If the embedding
+        // model or the vector DB is down, this throws and the record is left as it was, rather
+        // than being marked confirmed while nothing can find it.
+        if ($willStore) {
+            $this->verified->put($query);
+        }
+
+        $query->update([
+            'verdict'          => $verdict,
+            'corrected_answer' => $corrected,
+            'note'             => $note,
+            'judged_at'        => $verdict === null ? null : now(),
+            // Judging an answer again is a fresh confirmation against the documents as they are now.
+            'stale_at'         => null,
+        ]);
+
+        if (!$willStore && $wasStored) {
+            try {
+                $this->verified->forget($query);
+            } catch (\Throwable $e) {
+                // The record already says the answer is not confirmed, and that is what lookups go by.
+                Log::warning('RagFeedback: the feedback was saved, but the question vector could not be removed', ['id' => $id, 'error' => $e->getMessage()]);
+            }
+        }
+
+        return $query;
+    }
+}
