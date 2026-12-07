@@ -2,6 +2,7 @@
 
 namespace Lzhx00\RagCore\Tests\Feature;
 
+use Lzhx00\RagCore\Exceptions\CollectionNotFoundException;
 use Lzhx00\RagCore\Exceptions\ServiceException;
 use Lzhx00\RagCore\Ingest\IngestResult;
 use Lzhx00\RagCore\Ingest\IngestService;
@@ -230,6 +231,45 @@ class RagIngestCommandTest extends TestCase
         File::put($dir . '/kept.txt', 'content');
         $this->artisan('rag:install')->expectsOutputToContain('already there')->assertSuccessful();
         $this->assertFileExists($dir . '/kept.txt');
+    }
+
+    public function test_list_shows_each_document_with_how_many_chunks_it_has(): void
+    {
+        $this->mock(IngestService::class)->shouldReceive('listDocuments')->once()->with('kb')->andReturn([
+            ['name' => 'manual.txt', 'passages' => 7],
+            ['name' => '員工手冊.pdf', 'passages' => 42],
+        ]);
+
+        $this->artisan('rag:list', ['--collection' => 'kb'])
+            ->expectsTable(['Document', 'Chunks'], [['manual.txt', 7], ['員工手冊.pdf', 42]])
+            ->expectsOutputToContain("2 documents in collection 'kb', 49 chunks")
+            ->assertSuccessful();
+    }
+
+    public function test_list_says_so_when_the_collection_has_no_documents(): void
+    {
+        $this->mock(IngestService::class)->shouldReceive('listDocuments')->andReturn([]);
+
+        $this->artisan('rag:list', ['--collection' => 'kb'])
+            ->expectsOutputToContain("Collection 'kb' has no documents.")
+            ->assertSuccessful();
+    }
+
+    public function test_list_reports_a_collection_that_does_not_exist(): void
+    {
+        $this->mock(IngestService::class)->shouldReceive('listDocuments')->andThrow(CollectionNotFoundException::named('typo'));
+
+        $this->artisan('rag:list', ['--collection' => 'typo'])
+            ->expectsOutputToContain("Collection 'typo' does not exist")
+            ->assertFailed();
+    }
+
+    public function test_list_uses_the_default_collection_when_none_is_given(): void
+    {
+        config(['rag.vector_collection' => 'main']);
+        $this->mock(IngestService::class)->shouldReceive('listDocuments')->once()->with('main')->andReturn([]);
+
+        $this->artisan('rag:list')->assertSuccessful();
     }
 
     public function test_remove_reports_how_much_was_removed(): void

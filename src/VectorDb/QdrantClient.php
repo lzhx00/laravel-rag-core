@@ -247,6 +247,32 @@ class QdrantClient implements VectorDbInterface
         return $out;
     }
 
+    public function countByField(string $collectionId, string $field): array
+    {
+        $counts = [];
+        $offset = null;
+
+        // Every passage is read, with that one field only. (Qdrant's own count per value needs
+        // an index on the field and a newer version than the package asks for.)
+        do {
+            $body = ['limit' => 1000, 'with_payload' => ['include' => [$field]], 'with_vector' => false];
+            if ($offset !== null) $body['offset'] = $offset;
+
+            $res = $this->req('POST', $this->collection($collectionId) . '/points/scroll', $body);
+
+            foreach ($res['result']['points'] ?? [] as $point) {
+                $value = $point['payload'][$field] ?? null;
+                if (is_scalar($value)) {
+                    $counts[$value] = ($counts[$value] ?? 0) + 1;
+                }
+            }
+
+            $offset = $res['result']['next_page_offset'] ?? null;
+        } while ($offset !== null);
+
+        return $counts;
+    }
+
     // ── Private helpers ────────────────────────────────────────────────────
 
     private function search(string $collectionId, array $queryEmbedding, int $topK, ?array $filter): array

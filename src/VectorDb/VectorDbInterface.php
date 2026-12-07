@@ -45,6 +45,14 @@ interface VectorDbInterface
      */
     public function fetchByWhere(string $collectionId, array $where, int $limit = 500): array;
 
+    /**
+     * How many passages the collection holds for each value of a metadata field. Passages that
+     * do not have the field are left out.
+     *
+     * @return array<int|string,int> value => number of passages
+     */
+    public function countByField(string $collectionId, string $field): array;
+
     /** Delete all data in the collection (drop + recreate). */
     public function clearCollection(string $name): void;
 

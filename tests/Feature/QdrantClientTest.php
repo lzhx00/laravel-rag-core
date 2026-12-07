@@ -79,6 +79,30 @@ class QdrantClientTest extends TestCase
         Http::assertSent(fn(Request $request) => ($request->data()['offset'] ?? null) === 'next-id');
     }
 
+    public function test_count_by_field_counts_every_passage_across_pages(): void
+    {
+        Http::fake(['*' => Http::sequence()
+            ->push(['result' => ['points' => [
+                ['payload' => ['source_file' => 'a.md']],
+                ['payload' => ['source_file' => 'b.pdf']],
+            ], 'next_page_offset' => 'next-id']])
+            ->push(['result' => ['points' => [
+                ['payload' => ['source_file' => 'a.md']],
+                // A passage that does not have the field is not counted under any value.
+                ['payload' => []],
+            ], 'next_page_offset' => null]])]);
+
+        $this->assertSame(['a.md' => 2, 'b.pdf' => 1], (new QdrantClient())->countByField('kb', 'source_file'));
+
+        // Only the one field is asked for: no text, no vectors, and no filter.
+        Http::assertSent(fn(Request $request) => str_ends_with($request->url(), '/collections/kb/points/scroll')
+            && $request->data()['with_payload'] === ['include' => ['source_file']]
+            && $request->data()['with_vector'] === false
+            && !isset($request->data()['filter']));
+        Http::assertSent(fn(Request $request) => ($request->data()['offset'] ?? null) === 'next-id');
+        Http::assertSentCount(2);
+    }
+
     public function test_a_vector_size_mismatch_says_what_to_change(): void
     {
         // What Qdrant answers when the embedding model was switched without re-ingesting.

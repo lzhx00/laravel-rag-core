@@ -343,6 +343,56 @@ class IngestServiceTest extends TestCase
         }
     }
 
+    public function test_the_documents_of_a_collection_are_listed_in_order_of_name_with_their_passages(): void
+    {
+        $db = Mockery::mock(VectorDbInterface::class);
+        $db->shouldReceive('collectionExists')->with('kb')->andReturn(true);
+        $db->shouldReceive('getOrCreateCollection')->with('kb')->andReturn('cid');
+        // PHP has already turned the key "2024" into a number here.
+        $db->shouldReceive('countByField')->once()->with('cid', 'source_file')->andReturn(['員工手冊.pdf' => 42, 'manual.txt' => 7, '2024' => 3]);
+
+        $this->assertSame([
+            ['name' => '2024', 'passages' => 3],
+            ['name' => 'manual.txt', 'passages' => 7],
+            ['name' => '員工手冊.pdf', 'passages' => 42],
+        ], (new IngestService($this->mockLlm(), $db))->listDocuments('kb'));
+    }
+
+    public function test_a_collection_without_documents_lists_nothing(): void
+    {
+        $db = Mockery::mock(VectorDbInterface::class);
+        $db->shouldReceive('collectionExists')->with('kb')->andReturn(true);
+        $db->shouldReceive('getOrCreateCollection')->with('kb')->andReturn('cid');
+        $db->shouldReceive('countByField')->andReturn([]);
+
+        $this->assertSame([], (new IngestService($this->mockLlm(), $db))->listDocuments('kb'));
+    }
+
+    public function test_listing_a_collection_that_does_not_exist_is_an_error_and_creates_nothing(): void
+    {
+        $db = Mockery::mock(VectorDbInterface::class);
+        $db->shouldReceive('collectionExists')->with('kbb')->andReturn(false);
+        $db->shouldNotReceive('getOrCreateCollection');
+        $db->shouldNotReceive('countByField');
+
+        $this->expectException(CollectionNotFoundException::class);
+
+        (new IngestService($this->mockLlm(), $db))->listDocuments('kbb');
+    }
+
+    public function test_documents_can_be_listed_while_the_collection_is_being_ingested(): void
+    {
+        config(['rag.ingest_lock_wait' => 0]);
+        Cache::lock('rag:ingest:' . md5('kb'), 60)->get();
+
+        $db = Mockery::mock(VectorDbInterface::class);
+        $db->shouldReceive('collectionExists')->with('kb')->andReturn(true);
+        $db->shouldReceive('getOrCreateCollection')->with('kb')->andReturn('cid');
+        $db->shouldReceive('countByField')->andReturn(['manual.txt' => 7]);
+
+        $this->assertSame([['name' => 'manual.txt', 'passages' => 7]], (new IngestService($this->mockLlm(), $db))->listDocuments('kb'));
+    }
+
     public function test_removing_from_a_collection_that_does_not_exist_is_an_error_and_creates_nothing(): void
     {
         $db = Mockery::mock(VectorDbInterface::class);

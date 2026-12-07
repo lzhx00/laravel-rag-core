@@ -107,6 +107,35 @@ class IngestService
     }
 
     /**
+     * The documents a collection holds, in order of name.
+     *
+     * It reads what is stored at that moment and does not wait for an ingest. While a document is
+     * being ingested again, its old and its new passages are both there and both counted.
+     *
+     * @return array<int, array{name: string, passages: int}>
+     *
+     * @throws CollectionNotFoundException when there is no such collection
+     */
+    public function listDocuments(string $collection): array
+    {
+        if (!$this->vectorDb->collectionExists($collection)) {
+            throw CollectionNotFoundException::named($collection);
+        }
+
+        $counts = $this->vectorDb->countByField($this->vectorDb->getOrCreateCollection($collection), 'source_file');
+
+        $documents = [];
+        foreach ($counts as $name => $passages) {
+            // PHP turns a key such as "2024" into a number; a document's name is always text.
+            $documents[] = ['name' => (string) $name, 'passages' => $passages];
+        }
+
+        usort($documents, fn(array $a, array $b) => strcmp($a['name'], $b['name']));
+
+        return $documents;
+    }
+
+    /**
      * Remove a document from a collection.
      *
      * @return int  how many passages were removed; 0 when the collection has no such document

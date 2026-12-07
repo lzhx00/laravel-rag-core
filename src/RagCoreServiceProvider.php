@@ -7,6 +7,7 @@ use Lzhx00\RagCore\Console\RagEval;
 use Lzhx00\RagCore\Console\RagFeedbackCommand;
 use Lzhx00\RagCore\Console\RagIngest;
 use Lzhx00\RagCore\Console\RagInstall;
+use Lzhx00\RagCore\Console\RagList;
 use Lzhx00\RagCore\Console\RagQuery;
 use Lzhx00\RagCore\Console\RagRemove;
 use Lzhx00\RagCore\LLM\LLMClient;
@@ -38,7 +39,7 @@ class RagCoreServiceProvider extends ServiceProvider
         $this->loadMigrationsFrom(__DIR__ . '/../database/migrations');
 
         if ($this->app->runningInConsole()) {
-            $this->commands([RagInstall::class, RagIngest::class, RagQuery::class, RagRemove::class, RagFeedbackCommand::class, RagEval::class]);
+            $this->commands([RagInstall::class, RagIngest::class, RagQuery::class, RagList::class, RagRemove::class, RagFeedbackCommand::class, RagEval::class]);
 
             $this->publishes([__DIR__ . '/../config/rag.php' => config_path('rag.php')], 'rag-config');
             $this->publishes([__DIR__ . '/../database/migrations' => database_path('migrations')], 'rag-migrations');

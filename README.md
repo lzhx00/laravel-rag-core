@@ -210,6 +210,18 @@ $ingest->ingestFile('員工手冊.pdf', 'hr_docs');
 
 支援的檔案：`txt`、`md`、`pdf`、`docx`、`xls`、`xlsx`。開啟 OCR 之後還可以處理圖檔（`png`、`jpg`、`jpeg`、`bmp`、`webp`、`tif`、`tiff`）。
 
+要看 collection 裡有哪些文件：
+
+```php
+$ingest->listDocuments('hr_docs');
+// [
+//     ['name' => '員工手冊.pdf', 'passages' => 42],
+//     ['name' => '請假規定.docx', 'passages' => 8],
+// ]
+```
+
+每一筆是文件的名稱和它存了幾段，照名稱排序。
+
 要移除文件：
 
 ```php
@@ -327,7 +339,7 @@ $feedback->retract($answer->id);                          // 取消先前的回�
 |---|---|
 | `DocumentException` | 文件本身不能用：格式不支援、檔案損壞、讀不出內容，或是掃描檔但沒有開 OCR |
 | `ServiceException` | 模型或 Qdrant 連不上、逾時，或回了錯誤 |
-| `CollectionNotFoundException` | 查詢或移除文件時，指定的 collection 不存在 |
+| `CollectionNotFoundException` | 查詢、列出文件或移除文件時，指定的 collection 不存在 |
 | `CollectionBusyException` | 這個 collection 正在入庫 |
 
 ```php
@@ -355,7 +367,8 @@ try {
 | `php artisan rag:ingest 檔名` | 入庫一個檔案 |
 | `php artisan rag:ingest` | 不寫檔名時，把預設資料夾裡的檔案全部入庫 |
 | `php artisan rag:query "問題"` | 問一個問題 |
-| `php artisan rag:remove 文件名稱` | 把一份文件的所有資料從 collection 裡刪掉。名稱要和入庫時的一樣 |
+| `php artisan rag:list` | 列出 collection 裡有哪些文件，以及各存了幾段 |
+| `php artisan rag:remove 文件名稱` | 把一份文件的所有資料從 collection 裡刪掉。名稱要和入庫時的一樣，可以先用 `rag:list` 查 |
 | `php artisan rag:feedback 編號` | 回報某一次的答案對或錯 |
 | `php artisan rag:eval` | 用題庫檢查答案，見[用題庫檢查答案品質](#用題庫檢查答案品質) |
 
