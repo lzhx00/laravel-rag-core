@@ -67,7 +67,7 @@ class VerifiedAnswers
                 $limit * 3,
             );
 
-            $minScore = (float) config('rag.verified_min_score', 0.88);
+            $minScore = (float) config('rag.verified_min_score', 0.84);
             $found    = [];
 
             foreach ($hits['metadatas'][0] ?? [] as $i => $meta) {

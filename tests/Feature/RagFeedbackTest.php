@@ -216,6 +216,19 @@ class RagFeedbackTest extends TestCase
         $this->assertStringNotContainsString('人工確認', $this->prompt);
     }
 
+    public function test_a_rewording_that_scores_0_84_is_close_enough_by_default(): void
+    {
+        $id = $this->confirmed('E-03 是什麼問題，要怎麼處理？', '風扇馬達異常，關機十分鐘後重開。');
+
+        $this->similar = [[$id, 0.837]];   // "螢幕出現 E-03 怎麼辦" with bge-m3
+        $this->rag()->query('螢幕出現 E-03 怎麼辦', 'kb');
+        $this->assertStringNotContainsString('人工確認', $this->prompt);
+
+        $this->similar = [[$id, 0.841]];   // "E-03 代表什麼？"
+        $this->rag()->query('E-03 代表什麼？', 'kb');
+        $this->assertStringContainsString('答：風扇馬達異常', $this->prompt);
+    }
+
     public function test_questions_naming_different_codes_are_different_questions(): void
     {
         $id = $this->confirmed('E-101 故障碼要怎麼處理？', '更換吸嘴濾芯。');

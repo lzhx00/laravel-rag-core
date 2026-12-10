@@ -59,10 +59,12 @@ return [
     // An answer marked correct (or corrected) is given to the model as its first reference when a
     // new question is close enough to the one it answered.
     'verified_answers' => (bool) env('RAG_VERIFIED_ANSWERS', true),
-    // "Close enough": similarity between the two questions. Measured with bge-m3: the same
-    // question reworded scored 0.80 to 0.95, a different question on the same topic 0.51 to 0.84.
-    // Depends on the embedding model.
-    'verified_min_score' => (float) env('RAG_VERIFIED_MIN_SCORE', 0.88),
+    // "Close enough": similarity between the two questions. Questions that name different numbers
+    // or codes never count, whatever their similarity. Measured with bge-m3 on 33 rewordings and
+    // 32 different questions on the same topics, after that check: 0.84 matched 29 rewordings and
+    // let in 2 different questions, 0.88 matched 22 and let in the same 2 (both scored above 0.9:
+    // "X1" against "X1 Pro", 病假 against 事假). Depends on the embedding model.
+    'verified_min_score' => (float) env('RAG_VERIFIED_MIN_SCORE', 0.84),
 
     // How many characters of retrieved passages go into the prompt, best-ranked first.
     //
