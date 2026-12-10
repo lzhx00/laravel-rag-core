@@ -67,7 +67,7 @@ final class PdfLayoutReader
         // Rotated text and watermarks are not part of the content, and would otherwise be the
         // largest "headings" of the document.
         foreach ($pages as $i => $page) {
-            $pages[$i]['pieces'] = array_values(array_filter($page['pieces'], fn(array $p) => !$this->isRotated($p) && !$this->isWatermark($p)));
+            $pages[$i]['pieces'] = array_values(array_filter($page['pieces'], fn(array $p) => !$this->isRotated($p) && !$this->isWatermark($p, $page['pieces'])));
         }
         $all = array_merge(...array_column($pages, 'pieces') ?: [[]]);
         if ($all === []) return array_fill(0, count($pages), '');
@@ -164,21 +164,36 @@ final class PdfLayoutReader
     /**
      * pdftohtml reports a rotated piece by the width of its box, which for a slanted line is
      * narrower than the text laid flat (cos 45° = 0.71 of it; a vertical line is 0 wide and is
-     * dropped when read). Chinese characters are square, so a run of them narrower than its
-     * characters side by side is turned. Upright text measures 1.0 to 1.1.
+     * dropped when read). Chinese characters are square, so a run of them much narrower than its
+     * characters side by side is turned. Upright text measures 0.97 to 1.1, and condensed spacing
+     * or 90% scaling about 0.89, so only clearly slanted text is caught: a line turned 30° (0.87)
+     * cannot be told from condensed text this way and is kept.
      */
     private function isRotated(array $piece): bool
     {
         $text = (string) preg_replace('/\s+/u', '', $piece['text']);
         if (!preg_match('/^\p{Han}{3,}$/u', $text)) return false;
 
-        return $piece['width'] < 0.93 * mb_strlen($text, 'UTF-8') * $piece['size'];
+        return $piece['width'] < 0.8 * mb_strlen($text, 'UTF-8') * $piece['size'];
     }
 
-    /** Very large text in a pale colour: "草稿", "DRAFT", "機密" printed across the page. */
-    private function isWatermark(array $piece): bool
+    /**
+     * Very large pale text printed over other text: "草稿", "DRAFT", "機密" across the page. A large
+     * white title on a coloured band of a cover has nothing under it and is kept.
+     */
+    private function isWatermark(array $piece, array $pagePieces): bool
     {
-        return $piece['light'] && $piece['size'] >= 2.5 * $this->bodySize;
+        if (!$piece['light'] || $piece['size'] < 2.5 * $this->bodySize) return false;
+
+        foreach ($pagePieces as $other) {
+            if ($other === $piece) continue;
+            if ($other['left'] < $piece['left'] + $piece['width'] && $other['left'] + $other['width'] > $piece['left']
+                && $other['top'] < $piece['top'] + $piece['height'] && $other['top'] + $other['height'] > $piece['top']) {
+                return true;
+            }
+        }
+
+        return false;
     }
 
     /** A colour close to white (#d8d8d8 and lighter greys). */

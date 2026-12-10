@@ -188,7 +188,7 @@ class PdfLayoutReaderTest extends TestCase
     public function test_rotated_text_and_a_pale_watermark_on_a_single_page_are_left_out(): void
     {
         // As pdftohtml reports them: "機密文件" turned 45° is 255 wide where flat it would be 360;
-        // "草稿 DRAFT" is set large in light grey.
+        // "草稿 DRAFT" is set large in light grey, over a line of the text.
         $xml = '<?xml version="1.0" encoding="UTF-8"?><pdf2xml><page number="1" height="1262" width="892">'
             . '<fontspec id="0" size="17" family="ArialUnicodeMS" color="#000000"/>'
             . '<fontspec id="1" size="90" family="ArialUnicodeMS" color="#000000"/>'
@@ -196,9 +196,27 @@ class PdfLayoutReaderTest extends TestCase
             . '<text top="168" left="108" width="462" height="15" font="0">本辦法適用於全體員工。</text>'
             . '<text top="693" left="319" width="255" height="84" font="1">機密文件</text>'
             . '<text top="754" left="225" width="454" height="76" font="2">草稿 DRAFT</text>'
+            . '<text top="780" left="108" width="180" height="15" font="0">請假需事先申請。</text>'
             . '</page></pdf2xml>';
 
-        $this->assertSame(['本辦法適用於全體員工。'], PdfLayoutReader::pages($xml));
+        $this->assertSame(["本辦法適用於全體員工。\n\n請假需事先申請。"], PdfLayoutReader::pages($xml));
+    }
+
+    public function test_a_large_white_cover_title_condensed_text_and_scaled_text_are_kept(): void
+    {
+        $xml = '<?xml version="1.0" encoding="UTF-8"?><pdf2xml><page number="1" height="1262" width="892">'
+            . '<fontspec id="0" size="16" family="PingFangTC" color="#000000"/>'
+            . '<fontspec id="1" size="42" family="PingFangTC" color="#ffffff"/>'
+            . '<text top="80" left="76" width="252" height="50" font="1">年度營運報告</text>'
+            // 0.89 of the characters side by side: -1pt spacing, or 90% scaling.
+            . '<text top="300" left="76" width="114" height="20" font="0">表頭欄位名稱</text>'
+            . '<text top="340" left="76" width="200" height="20" font="0">本報告說明今年的營運。</text>'
+            . '</page></pdf2xml>';
+
+        $text = PdfLayoutReader::pages($xml)[0];
+
+        $this->assertStringContainsString('年度營運報告', $text);
+        $this->assertStringContainsString('表頭欄位名稱', $text);
     }
 
     // ── Helpers ───────────────────────────────────────────────────────────────
