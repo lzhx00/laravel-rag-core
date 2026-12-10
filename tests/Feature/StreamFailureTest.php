@@ -85,6 +85,30 @@ class StreamFailureTest extends TestCase
         $this->assertStringContainsString('ended before the chat model said it was finished', $this->failure());
     }
 
+    public function test_a_stream_cut_off_while_the_model_was_still_thinking_says_so(): void
+    {
+        $this->serve('thinks');
+
+        $message = $this->failure();
+
+        $this->assertStringContainsString('reached its length limit', $message);
+        $this->assertStringContainsString('spent the tokens thinking', $message);
+    }
+
+    public function test_a_model_that_refuses_reasoning_effort_is_streamed_again_without_it(): void
+    {
+        $this->serve('cannot-think');
+        config(['rag.chat_model' => 'stream-cannot-think']);
+
+        $text   = '';
+        $reason = (new LLMClient())->stream($this->question(), ['reasoning_effort' => 'low'], function (string $delta) use (&$text) {
+            $text .= $delta;
+        });
+
+        $this->assertSame('病假一年 30 天。', $text);
+        $this->assertSame('stop', $reason);
+    }
+
     public function test_an_address_nothing_listens_on_names_the_setting(): void
     {
         $base = 'http://127.0.0.1:' . $this->sparePort() . '/v1';

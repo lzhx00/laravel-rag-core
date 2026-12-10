@@ -67,6 +67,30 @@ class RagRetrievalTest extends TestCase
         $this->assertSame(['退貨', '辦理'], $this->searchedKeywords);
     }
 
+    public function test_keywords_are_asked_for_with_thinking_off_and_the_answer_is_left_to_the_setting(): void
+    {
+        $keywordOptions = null;
+        $answerOptions  = null;
+
+        $llm = Mockery::mock(LLMClient::class);
+        $llm->shouldReceive('chat')->andReturnUsing(function (array $messages, array $options) use (&$keywordOptions) {
+            $keywordOptions = $options;
+            return '{"keywords":[]}';
+        });
+        $llm->shouldReceive('complete')->andReturnUsing(function (array $messages, array $options) use (&$answerOptions) {
+            $answerOptions = $options;
+            return ['content' => '回答。<END>', 'finish_reason' => 'stop'];
+        });
+        $llm->shouldReceive('embed')->andReturn([0.1, 0.2]);
+        $llm->shouldReceive('chatModel', 'keywordModel')->andReturn('test-model');
+        $llm->shouldReceive('keywordReasoningEffort')->andReturn('none');
+
+        (new RagService($llm, $this->mockVectorDb([['段落', 0.5]])))->query('問題', 'c');
+
+        $this->assertSame('none', $keywordOptions['reasoning_effort']);
+        $this->assertArrayNotHasKey('reasoning_effort', $answerOptions);
+    }
+
     public function test_with_keyword_search_off_only_similarity_decides(): void
     {
         config(['rag.keyword_search' => false]);
@@ -419,6 +443,7 @@ class RagRetrievalTest extends TestCase
         $llm->shouldReceive('embed')->andReturn([0.1, 0.2]);
         $llm->shouldReceive('chatModel')->andReturn('test-model');
         $llm->shouldReceive('keywordModel')->andReturn('test-model');
+        $llm->shouldReceive('keywordReasoningEffort')->andReturn('none');
 
         return $llm;
     }

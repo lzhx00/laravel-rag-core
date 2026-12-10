@@ -8,6 +8,15 @@ return [
     // The model that picks keywords out of a question. Keep it the same as the chat model on a
     // small GPU, or both get loaded.
     'chat_keyword_model' => env('CHAT_KEYWORD_MODEL', env('CHAT_MODEL', 'llama3')),
+    // How much a thinking model (qwen3, gpt-5, …) thinks before it answers: none, low, medium,
+    // high. Empty sends nothing and leaves it to the model. Thinking counts towards the reply's
+    // length limit and, on Ollama, towards the model's context. A server or model that does not
+    // take the setting is asked again without it.
+    'chat_reasoning_effort' => env('CHAT_REASONING_EFFORT', ''),
+    // The same for short helper calls: picking keywords, rag:eval --judge, and what a host project
+    // sends with LLMClient::keywordReasoningEffort(). These have a small length limit that
+    // thinking would use up, leaving no answer; "none" turns thinking off. Empty sends nothing.
+    'chat_keyword_reasoning_effort' => env('CHAT_KEYWORD_REASONING_EFFORT', 'none'),
     // Seconds to wait for the chat model. For a streamed answer: seconds with nothing arriving.
     'chat_timeout'   => (int) env('CHAT_TIMEOUT', 300),
 

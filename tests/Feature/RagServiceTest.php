@@ -254,6 +254,7 @@ class RagServiceTest extends TestCase
         $llm->shouldReceive('embed')->andReturn([0.1, 0.2]);
         $llm->shouldReceive('chatModel')->andReturn('test-model');
         $llm->shouldReceive('keywordModel')->andReturn('test-model');
+        $llm->shouldReceive('keywordReasoningEffort')->andReturn('none');
 
         return $llm;
     }

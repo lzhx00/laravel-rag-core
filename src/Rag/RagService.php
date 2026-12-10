@@ -682,7 +682,7 @@ class RagService
                 ['role' => 'user', 'content' => 'PO-3301 這張採購單是誰簽核的？'],
                 ['role' => 'assistant', 'content' => '{"keywords":["PO-3301","採購單","簽核"]}'],
                 ['role' => 'user', 'content' => $text],
-            ], ['model' => $this->llm->keywordModel(), 'temperature' => 0.0, 'max_tokens' => 120]);
+            ], ['model' => $this->llm->keywordModel(), 'temperature' => 0.0, 'max_tokens' => 120, 'reasoning_effort' => $this->llm->keywordReasoningEffort()]);
 
             $picked = array_values(array_filter(
                 KeywordParser::parse((string) $resp, 8),

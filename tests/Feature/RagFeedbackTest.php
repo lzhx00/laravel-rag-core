@@ -508,6 +508,7 @@ class RagFeedbackTest extends TestCase
         $llm->shouldReceive('embed')->andReturn([0.1, 0.2]);
         $llm->shouldReceive('embedMany')->andReturnUsing(fn(array $texts) => array_fill(0, count($texts), [0.1, 0.2]));
         $llm->shouldReceive('chatModel', 'keywordModel', 'embedModel')->andReturn('test-model');
+        $llm->shouldReceive('keywordReasoningEffort')->andReturn('none');
         $reply = function (array $messages) {
             $this->prompt = end($messages)['content'];
 

@@ -17,6 +17,26 @@ if ($case === 'error') {
     return;
 }
 
+$request = json_decode((string) file_get_contents('php://input'), true) ?: [];
+
+if ($case === 'cannot-think' && isset($request['reasoning_effort'])) {
+    http_response_code(400);
+    header('Content-Type: application/json');
+    echo json_encode(['error' => ['message' => '"some-model" does not support thinking']]);
+    return;
+}
+
+if ($case === 'thinks') {
+    // A thinking model that uses up max_tokens before it writes a word of the answer.
+    header('Content-Type: text/event-stream');
+    foreach (['Okay', ', the user', ' is asking'] as $thought) {
+        echo 'data: ' . json_encode(['choices' => [['delta' => ['content' => '', 'reasoning' => $thought], 'finish_reason' => null]]]) . "\n\n";
+    }
+    echo 'data: ' . json_encode(['choices' => [['delta' => [], 'finish_reason' => 'length']]]) . "\n\n";
+    echo "data: [DONE]\n\n";
+    return;
+}
+
 if ($case === 'silent') {
     // Connected, and then nothing. The test stops this server long before the sleep is over.
     sleep(60);

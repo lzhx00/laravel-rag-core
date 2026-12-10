@@ -154,6 +154,28 @@ curl http://localhost:11434/api/create -d '{"model": "新模型的名稱", "from
 
 其他可以調整的項目列在[所有設定](#所有設定)。
 
+### 會思考的模型
+
+qwen3、gpt-5 這類模型會先「思考」再回答。思考的內容不會出現在答案裡，但會算進回答的長度上限（`max_tokens`），在 Ollama 上也會佔用模型的上下文。
+
+- **挑關鍵字這類短的輔助呼叫，預設關掉思考**（`CHAT_KEYWORD_REASONING_EFFORT=none`）。它們的長度上限很小，讓模型思考的話，額度會在寫出答案前就用完。
+- **回答本身預設不指定**（`CHAT_REASONING_EFFORT` 空白），由模型自己決定。要依文件規則計算的問題，思考常常能讓答案更準；嫌太慢或上下文不夠時，可以設成 `low` 或 `none`。
+- 不認得這個參數的服務，或不會思考的模型（例如 Ollama 上的 `llama3` 收到 `low`）會回錯誤。套件遇到這種錯誤會拿掉參數重送一次，之後同一個模型就不再送。
+- 模型把額度全用在思考、一個字都沒寫時，錯誤訊息會直接說明是這個原因，不會只說「答案是空的」。
+
+專案自己呼叫聊天模型做輔助工作（例如改寫追問）時，可以每次指定：
+
+```php
+use Lzhx00\RagCore\LLM\LLMClient;
+
+$text = app(LLMClient::class)->chat($messages, [
+    'max_tokens'       => 200,
+    'reasoning_effort' => app(LLMClient::class)->keywordReasoningEffort(),   // 預設是 'none'；也可以直接寫 'none'
+]);
+```
+
+`chat()` 的選項還有 `model`、`temperature`，以及 `extra`（其他要原樣送出的欄位，例如 `['top_p' => 0.9]`）。沒有給 `reasoning_effort` 時用 `CHAT_REASONING_EFFORT`；給 `null` 就不送。
+
 ### 用指令試試看
 
 裝好之後可以先用指令試：把一份文件放進 `storage/app/documents`，入庫之後問一個問題。檔案放在別的地方的話，改成寫完整路徑就可以。
@@ -406,6 +428,8 @@ try {
 | `CHAT_API_KEY` | 空 | 服務需要金鑰時才填 |
 | `CHAT_MODEL` | `llama3` | 聊天模型的名稱 |
 | `CHAT_KEYWORD_MODEL` | 和 `CHAT_MODEL` 相同 | 挑關鍵字用的模型 |
+| `CHAT_REASONING_EFFORT` | 空（不送） | 會思考的模型回答前要想多少：`none`、`low`、`medium`、`high`。空的就不送，由模型自己決定 |
+| `CHAT_KEYWORD_REASONING_EFFORT` | `none` | 挑關鍵字這類短的輔助呼叫要想多少。預設關掉思考，見[會思考的模型](#會思考的模型) |
 | `CHAT_TIMEOUT` | 300 | 等模型回應最多等幾秒；串流時是指這麼久都沒收到新內容才放棄 |
 | `EMBED_BASE_URL` | `http://localhost:11434/v1` | Embedding 模型服務的位址 |
 | `EMBED_API_KEY` | 空 | 服務需要金鑰時才填 |

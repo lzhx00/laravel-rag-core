@@ -244,7 +244,7 @@ class RagEval extends Command
         $verdict = $llm->chat([
             ['role' => 'system', 'content' => '你是答案比對員。判斷「待評答案」和「標準答案」對這個問題給出的事實是否相同。用字不同沒有關係；數字、名稱、結論不同，或待評答案說找不到，就是不一致。只輸出兩個字：一致 或 不符。'],
             ['role' => 'user', 'content' => "問題：{$case['question']}\n\n標準答案：{$case['confirmed']}\n\n待評答案：{$answer->text}"],
-        ], ['model' => $llm->chatModel(), 'temperature' => 0.0, 'max_tokens' => 16]);
+        ], ['model' => $llm->chatModel(), 'temperature' => 0.0, 'max_tokens' => 16, 'reasoning_effort' => $llm->keywordReasoningEffort()]);
 
         return str_contains($verdict, '一致') && !str_contains($verdict, '不') ? null : 'the chat model judges it different from the confirmed answer: ' . mb_substr($case['confirmed'], 0, 100, 'UTF-8');
     }

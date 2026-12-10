@@ -6,10 +6,25 @@ use Illuminate\Http\Client\ConnectionException;
 use Illuminate\Http\Client\PendingRequest;
 use Illuminate\Http\Client\Response;
 use Illuminate\Support\Facades\Http;
+use Illuminate\Support\Facades\Log;
 use Lzhx00\RagCore\Exceptions\ServiceException;
 
 class LLMClient
 {
+    /** Servers and models that refused reasoning_effort in this process; it is no longer sent to them. */
+    private static array $noReasoningEffort = [];
+
+    /**
+     * Options, all optional:
+     *   model             defaults to CHAT_MODEL
+     *   temperature       defaults to 0.7
+     *   max_tokens        defaults to 4096; a thinking model's thinking counts towards it
+     *   reasoning_effort  how much a thinking model thinks first: "none" turns thinking off, or
+     *                     low, medium, high. Defaults to CHAT_REASONING_EFFORT; null or "" sends
+     *                     nothing. A server or model that refuses the parameter is asked again
+     *                     without it. Short helper calls usually want keywordReasoningEffort().
+     *   extra             any other request fields, sent as they are (e.g. ['top_p' => 0.9])
+     */
     public function chat(array $messages, array $options = []): string
     {
         return $this->complete($messages, $options)['content'];
@@ -20,12 +35,16 @@ class LLMClient
      */
     public function complete(array $messages, array $options = []): array
     {
-        $payload = $this->buildPayload($messages, $options, false);
-        $response = $this->post($this->chatRequest(), $this->chatUrl('/chat/completions'), $payload, 'chat model', 'CHAT_BASE_URL');
+        $payload  = $this->buildPayload($messages, $options, false);
+        $response = $this->postChat($payload);
 
         $text = $response->json('choices.0.message.content', '');
         if ($text === '' || $text === null) {
-            throw new ServiceException("The chat model ({$payload['model']}) returned an empty answer.");
+            throw new ServiceException($this->emptyAnswer(
+                $payload,
+                (string) $response->json('choices.0.finish_reason', ''),
+                (string) ($response->json('choices.0.message.reasoning') ?? $response->json('choices.0.message.reasoning_content') ?? '') !== '',
+            ));
         }
 
         return [
@@ -40,8 +59,11 @@ class LLMClient
      */
     public function stream(array $messages, array $options, callable $onDelta): string
     {
-        $payload = $this->buildPayload($messages, $options, true);
+        return $this->streamPayload($this->buildPayload($messages, $options, true), $onDelta);
+    }
 
+    private function streamPayload(array $payload, callable $onDelta): string
+    {
         $ch = curl_init($this->chatUrl('/chat/completions'));
 
         $apiKey = $this->chatApiKey();
@@ -55,6 +77,8 @@ class LLMClient
         $body         = '';
         $finishReason = null;
         $done         = false;
+        $wrote        = false;
+        $thought      = false;
         $idle         = max(1, $this->chatTimeout());
 
         curl_setopt_array($ch, [
@@ -68,7 +92,7 @@ class LLMClient
             // seconds with nothing arriving, not after that long in total.
             CURLOPT_LOW_SPEED_LIMIT => 1,
             CURLOPT_LOW_SPEED_TIME  => $idle,
-            CURLOPT_WRITEFUNCTION   => function ($ch, $data) use (&$buffer, &$body, &$finishReason, &$done, $onDelta) {
+            CURLOPT_WRITEFUNCTION   => function ($ch, $data) use (&$buffer, &$body, &$finishReason, &$done, &$wrote, &$thought, $onDelta) {
                 // An error answer is plain JSON, not events; keep the start of it for the message.
                 if (strlen($body) < 2000) $body .= $data;
 
@@ -93,7 +117,14 @@ class LLMClient
                         if ($err) throw new ServiceException('The chat model stopped with an error: ' . $err);
 
                         $delta = (string) data_get($event, 'choices.0.delta.content', '');
-                        if ($delta !== '') $onDelta($delta);
+                        if ($delta !== '') {
+                            $wrote = true;
+                            $onDelta($delta);
+                        }
+                        // Thinking models stream their thinking separately; it is not part of the answer.
+                        if ((string) (data_get($event, 'choices.0.delta.reasoning') ?? data_get($event, 'choices.0.delta.reasoning_content') ?? '') !== '') {
+                            $thought = true;
+                        }
 
                         $reason = data_get($event, 'choices.0.finish_reason');
                         if (is_string($reason) && $reason !== '') $finishReason = $reason;
@@ -112,6 +143,11 @@ class LLMClient
         curl_close($ch);
 
         $base = rtrim((string) config('rag.chat_base_url'), '/');
+
+        // Nothing was passed on yet, so the request can be made again without the parameter.
+        if ($httpCode >= 400 && $this->refusesReasoningEffort($payload, $httpCode, $this->errorText($body))) {
+            return $this->streamPayload($this->withoutReasoningEffort($payload), $onDelta);
+        }
 
         // An error answer is reported as such, even when the connection then broke or stalled.
         if ($httpCode >= 400) {
@@ -132,6 +168,11 @@ class LLMClient
 
         if ($finishReason === null && !$done) {
             throw new ServiceException('The answer stream ended before the chat model said it was finished, so the answer is incomplete.');
+        }
+
+        // Cut off before a word of the answer: asking it to go on would only start the thinking again.
+        if (!$wrote && $this->isLengthLimit((string) $finishReason)) {
+            throw new ServiceException($this->emptyAnswer($payload, (string) $finishReason, $thought));
         }
 
         return (string) $finishReason;
@@ -165,12 +206,85 @@ class LLMClient
         return (string) config('rag.chat_keyword_model', $this->chatModel());
     }
 
+    /**
+     * reasoning_effort for short helper calls (picking keywords, rewriting a question): "none" by
+     * default, because a thinking model can spend a small max_tokens on thinking and write nothing.
+     * Pass it as the reasoning_effort option. Null when CHAT_KEYWORD_REASONING_EFFORT is empty.
+     */
+    public function keywordReasoningEffort(): ?string
+    {
+        $effort = trim((string) config('rag.chat_keyword_reasoning_effort', 'none'));
+
+        return $effort === '' ? null : $effort;
+    }
+
     public function embedModel(): string
     {
         return (string) config('rag.embed_model', 'bge-m3');
     }
 
     // ── Private helpers ────────────────────────────────────────────────
+
+    /** A chat request; one refused because of reasoning_effort is made again without it. */
+    private function postChat(array $payload): Response
+    {
+        try {
+            return $this->post($this->chatRequest(), $this->chatUrl('/chat/completions'), $payload, 'chat model', 'CHAT_BASE_URL');
+        } catch (ServiceException $e) {
+            if (!preg_match('/answered HTTP (\d+): (.*)$/s', $e->getMessage(), $m) || !$this->refusesReasoningEffort($payload, (int) $m[1], $m[2])) {
+                throw $e;
+            }
+        }
+
+        return $this->post($this->chatRequest(), $this->chatUrl('/chat/completions'), $this->withoutReasoningEffort($payload), 'chat model', 'CHAT_BASE_URL');
+    }
+
+    /**
+     * Servers that do not know reasoning_effort, or models that cannot think, answer 400 and say so
+     * ("does not support thinking", "Unrecognized request argument supplied: reasoning_effort").
+     * Ollama ignores "none" for a model that cannot think, but refuses low, medium and high.
+     */
+    private function refusesReasoningEffort(array $payload, int $status, string $error): bool
+    {
+        if (!isset($payload['reasoning_effort']) || !in_array($status, [400, 422], true)) return false;
+        if (!preg_match('/reasoning|think/i', $error)) return false;
+
+        self::$noReasoningEffort[$this->chatUrl('') . '|' . $payload['model']] = true;
+        Log::warning('LLMClient: the chat model refused reasoning_effort; it is sent without it from now on', [
+            'model' => $payload['model'], 'reasoning_effort' => $payload['reasoning_effort'], 'error' => mb_substr($error, 0, 200),
+        ]);
+
+        return true;
+    }
+
+    private function withoutReasoningEffort(array $payload): array
+    {
+        unset($payload['reasoning_effort']);
+
+        return $payload;
+    }
+
+    private function isLengthLimit(string $finishReason): bool
+    {
+        return in_array($finishReason, ['length', 'max_tokens', 'max_output_tokens'], true);
+    }
+
+    /** Why the model gave no answer, as far as its reply tells. */
+    private function emptyAnswer(array $payload, string $finishReason, bool $thought): string
+    {
+        $model = $payload['model'];
+
+        if ($this->isLengthLimit($finishReason)) {
+            return "The chat model ({$model}) reached its length limit (max_tokens {$payload['max_tokens']}) before writing any answer"
+                . ($thought
+                    ? ': it spent the tokens thinking. Set reasoning_effort lower (CHAT_REASONING_EFFORT, or none), or allow more max_tokens.'
+                    : '.');
+        }
+
+        return $thought
+            ? "The chat model ({$model}) only thought and wrote no answer (finish_reason: " . ($finishReason ?: 'none') . ').'
+            : "The chat model ({$model}) returned an empty answer.";
+    }
 
     /**
      * One request to a model server. A server that cannot be reached, takes too long or answers
@@ -277,12 +391,23 @@ class LLMClient
             $filtered[] = ['role' => $role, 'content' => $content];
         }
 
-        return [
+        $payload = [
             'model'       => (string) ($options['model'] ?? $this->chatModel()),
             'messages'    => $filtered,
             'stream'      => $stream,
             'temperature' => (float) ($options['temperature'] ?? 0.7),
             'max_tokens'  => (int) ($options['max_tokens'] ?? 4096),
         ];
+
+        $effort = trim((string) (array_key_exists('reasoning_effort', $options) ? $options['reasoning_effort'] : config('rag.chat_reasoning_effort', '')));
+        if ($effort !== '' && !isset(self::$noReasoningEffort[$this->chatUrl('') . '|' . $payload['model']])) {
+            $payload['reasoning_effort'] = $effort;
+        }
+
+        foreach ((array) ($options['extra'] ?? []) as $key => $value) {
+            if (!in_array($key, ['model', 'messages', 'stream'], true)) $payload[$key] = $value;
+        }
+
+        return $payload;
     }
 }
