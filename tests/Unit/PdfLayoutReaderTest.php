@@ -177,6 +177,30 @@ class PdfLayoutReaderTest extends TestCase
         $this->assertSame('圖一說明：第一行', $paragraphs[3]);
     }
 
+    public function test_a_paragraph_set_at_one_and_a_half_lines_is_joined_like_the_others(): void
+    {
+        $long = '這是一般段落的內文，寫得很長很長很長，一直寫到右邊界才換行';
+        $rows = [[100, 76, "第一段{$long}"], [121, 76, '第一段的最後一行。'],
+                 [163, 76, "第二段{$long}"], [184, 76, '第二段的最後一行。'],
+                 // Set at 1.5 lines: 32 apart.
+                 [226, 76, "第三段{$long}"], [258, 76, "接著{$long}"], [290, 76, '第三段的最後一行。'],
+                 [340, 76, "第四段{$long}"], [361, 76, '第四段的最後一行。']];
+
+        $paragraphs = explode("\n\n", $this->read($this->page($rows))[0]);
+
+        $this->assertCount(4, $paragraphs);
+        $this->assertStringEndsWith('第三段的最後一行。', $paragraphs[2]);
+    }
+
+    public function test_paragraphs_whose_last_line_fills_the_width_stay_apart_at_a_paragraph_gap(): void
+    {
+        $long = '這是一般段落的內文，寫得很長很長很長，一直寫到右邊界才換行';
+        // Lines 21 apart, paragraphs 37 apart (1.76 lines), every line full and unpunctuated.
+        $rows = [[100, 76, "第一段{$long}"], [121, 76, "第一段{$long}"], [158, 76, "第二段{$long}"], [179, 76, "第二段{$long}"]];
+
+        $this->assertCount(2, explode("\n\n", $this->read($this->page($rows))[0]));
+    }
+
     public function test_two_headings_one_under_the_other_stay_two_and_unnumbered_ones_rank_with_the_numbered(): void
     {
         $page = $this->page([

@@ -533,13 +533,26 @@ final class PdfLayoutReader
         $full = $prev['right'] >= $prev['edge'] - 4 * $size || preg_match('/[，、,]$/u', $prev['text']);
         if (!$full) return false;
 
-        return $kind === 'heading'
-            // A heading too long for one line.
-            ? $pitch <= 1.6 * $size
-            // The left edge stays put; the first line may be indented, the others not.
-            // (One pixel more: pdftohtml rounds positions to whole pixels.)
-            : $pitch <= 1.4 * $this->bodyPitch + 1
-                && (abs($line['left'] - $prev['left']) <= 2.5 * $size || (count($block['lines']) === 1 && $line['left'] < $prev['left']));
+        // A heading too long for one line.
+        if ($kind === 'heading') return $pitch <= 1.6 * $size;
+
+        // The usual line spacing, one pixel more for pdftohtml's rounding. A document may set some
+        // paragraphs at 1.5 lines: after a line that plainly runs on (it reaches the edge in
+        // mid-sentence) up to 1.6 times the usual spacing is allowed (1.5-line spacing is about
+        // 1.52; a gap between paragraphs is usually 1.7 or more), and a paragraph keeps the
+        // spacing its own lines set.
+        $limit = 1.4 * $this->bodyPitch + 1;
+        if (!preg_match('/[。！？!?：:；;]$/u', $prev['text'])) {
+            $limit = max($limit, 1.6 * $this->bodyPitch + 1);
+        }
+        if (count($block['lines']) >= 2) {
+            $own   = $prev['top'] - $block['lines'][count($block['lines']) - 2]['top'];
+            $limit = max($limit, 1.15 * $own + 1);
+        }
+
+        // The left edge stays put; the first line may be indented, the others not.
+        return $pitch <= $limit
+            && (abs($line['left'] - $prev['left']) <= 2.5 * $size || (count($block['lines']) === 1 && $line['left'] < $prev['left']));
     }
 
     private function blockText(array $block): string
