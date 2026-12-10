@@ -185,6 +185,22 @@ class PdfLayoutReaderTest extends TestCase
         $this->assertSame(['第 1 頁的內容，說明公司的規定。', '第 2 頁的內容，說明公司的規定。'], $this->read(...$pages));
     }
 
+    public function test_rotated_text_and_a_pale_watermark_on_a_single_page_are_left_out(): void
+    {
+        // As pdftohtml reports them: "機密文件" turned 45° is 255 wide where flat it would be 360;
+        // "草稿 DRAFT" is set large in light grey.
+        $xml = '<?xml version="1.0" encoding="UTF-8"?><pdf2xml><page number="1" height="1262" width="892">'
+            . '<fontspec id="0" size="17" family="ArialUnicodeMS" color="#000000"/>'
+            . '<fontspec id="1" size="90" family="ArialUnicodeMS" color="#000000"/>'
+            . '<fontspec id="2" size="81" family="ArialUnicodeMS" color="#d8d8d8"/>'
+            . '<text top="168" left="108" width="462" height="15" font="0">本辦法適用於全體員工。</text>'
+            . '<text top="693" left="319" width="255" height="84" font="1">機密文件</text>'
+            . '<text top="754" left="225" width="454" height="76" font="2">草稿 DRAFT</text>'
+            . '</page></pdf2xml>';
+
+        $this->assertSame(['本辦法適用於全體員工。'], PdfLayoutReader::pages($xml));
+    }
+
     // ── Helpers ───────────────────────────────────────────────────────────────
 
     /** @param array<int, array{0: int, 1: int, 2: string, 3?: string}> $pieces  [top, left, text, style] */

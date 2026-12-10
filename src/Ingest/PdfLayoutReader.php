@@ -63,6 +63,15 @@ final class PdfLayoutReader
         if ($all === []) return array_fill(0, count($pages), '');
 
         $this->bodySize = $this->mostCommonSize($all);
+
+        // Rotated text and watermarks are not part of the content, and would otherwise be the
+        // largest "headings" of the document.
+        foreach ($pages as $i => $page) {
+            $pages[$i]['pieces'] = array_values(array_filter($page['pieces'], fn(array $p) => !$this->isRotated($p) && !$this->isWatermark($p)));
+        }
+        $all = array_merge(...array_column($pages, 'pieces') ?: [[]]);
+        if ($all === []) return array_fill(0, count($pages), '');
+        $this->bodySize = $this->mostCommonSize($all);
         $this->boldBody = $this->charsWhere($all, fn(array $p) => $p['bold']) > 0.5 * $this->charsWhere($all, fn() => true);
 
         // Lines, in reading order, page by page.
@@ -118,6 +127,7 @@ final class PdfLayoutReader
                 $fonts[$font->getAttribute('id')] = [
                     'size' => (float) $font->getAttribute('size'),
                     'bold' => preg_match('/bold|semibold|demi|heavy|black/i', $font->getAttribute('family')) === 1,
+                    'light' => self::isLight($font->getAttribute('color')),
                 ];
             }
 
@@ -129,7 +139,7 @@ final class PdfLayoutReader
                 $height  = (float) $text->getAttribute('height');
                 if (trim($content) === '' || $width <= 0 || $height <= 0) continue;
 
-                $font  = $fonts[$text->getAttribute('font')] ?? ['size' => $height, 'bold' => false];
+                $font  = $fonts[$text->getAttribute('font')] ?? ['size' => $height, 'bold' => false, 'light' => false];
                 $boldN = 0;
                 foreach ($text->getElementsByTagName('b') as $b) $boldN += mb_strlen(trim($b->textContent), 'UTF-8');
 
@@ -141,6 +151,7 @@ final class PdfLayoutReader
                     'size'   => $font['size'] > 0 ? $font['size'] : $height,
                     'bold'   => $font['bold'] || $boldN >= 0.8 * mb_strlen(trim($content), 'UTF-8'),
                     'text'   => $content,
+                    'light'  => $font['light'],
                 ];
             }
 
@@ -148,6 +159,34 @@ final class PdfLayoutReader
         }
 
         return $pages === [] ? null : $pages;
+    }
+
+    /**
+     * pdftohtml reports a rotated piece by the width of its box, which for a slanted line is
+     * narrower than the text laid flat (cos 45° = 0.71 of it; a vertical line is 0 wide and is
+     * dropped when read). Chinese characters are square, so a run of them narrower than its
+     * characters side by side is turned. Upright text measures 1.0 to 1.1.
+     */
+    private function isRotated(array $piece): bool
+    {
+        $text = (string) preg_replace('/\s+/u', '', $piece['text']);
+        if (!preg_match('/^\p{Han}{3,}$/u', $text)) return false;
+
+        return $piece['width'] < 0.93 * mb_strlen($text, 'UTF-8') * $piece['size'];
+    }
+
+    /** Very large text in a pale colour: "草稿", "DRAFT", "機密" printed across the page. */
+    private function isWatermark(array $piece): bool
+    {
+        return $piece['light'] && $piece['size'] >= 2.5 * $this->bodySize;
+    }
+
+    /** A colour close to white (#d8d8d8 and lighter greys). */
+    private static function isLight(string $hex): bool
+    {
+        if (!preg_match('/^#?([0-9a-f]{2})([0-9a-f]{2})([0-9a-f]{2})$/i', trim($hex), $m)) return false;
+
+        return (0.2126 * hexdec($m[1]) + 0.7152 * hexdec($m[2]) + 0.0722 * hexdec($m[3])) / 255 >= 0.75;
     }
 
     // ── Columns ──────────────────────────────────────────────────────────────
