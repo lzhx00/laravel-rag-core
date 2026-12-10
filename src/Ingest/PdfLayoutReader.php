@@ -430,25 +430,36 @@ final class PdfLayoutReader
     // ── Paragraphs and headings ──────────────────────────────────────────────
 
     /**
-     * The distance from one line of a paragraph to the next: the smallest seen between body lines,
-     * not the most common one. In a document of one-line paragraphs (a Word handbook) the most
-     * common distance is the one between paragraphs.
+     * The distance from one line of a paragraph to the next, measured where a line plainly runs on:
+     * it reaches the right edge and stops in mid-sentence. The most common distance will not do (in
+     * a document of one-line paragraphs, such as a Word handbook, it is the one between
+     * paragraphs), nor will the smallest (one tightly set caption would set it for every page).
      */
     private function usualPitch(array $lines): float
     {
-        $pitches = [];
+        $runOn = $all = [];
         foreach ($lines as $pageLines) {
             for ($i = 1; $i < count($pageLines); $i++) {
                 [$a, $b] = [$pageLines[$i - 1], $pageLines[$i]];
                 $pitch   = $b['top'] - $a['top'];
-                if (count($a['cells']) === 1 && count($b['cells']) === 1 && abs($a['size'] - $this->bodySize) < 0.15 * $this->bodySize
-                    && $pitch >= $this->bodySize && $pitch < 2.5 * $this->bodySize) {
-                    $pitches[] = $pitch;
+                if (count($a['cells']) !== 1 || count($b['cells']) !== 1 || abs($a['size'] - $this->bodySize) >= 0.15 * $this->bodySize
+                    || $pitch < $this->bodySize || $pitch >= 2.5 * $this->bodySize) {
+                    continue;
+                }
+
+                $all[] = $pitch;
+                if ($a['right'] >= $a['edge'] - 4 * $a['size'] && !preg_match('/[。！？!?：:；;]$/u', $a['text'])) {
+                    $runOn[] = $pitch;
                 }
             }
         }
 
-        return $pitches === [] ? 1.5 * $this->bodySize : min($pitches);
+        $pitches = $runOn ?: $all;
+        if ($pitches === []) return 1.5 * $this->bodySize;
+
+        sort($pitches);
+
+        return $pitches[intdiv(count($pitches), 2)];
     }
 
     /**
@@ -526,7 +537,8 @@ final class PdfLayoutReader
             // A heading too long for one line.
             ? $pitch <= 1.6 * $size
             // The left edge stays put; the first line may be indented, the others not.
-            : $pitch <= 1.4 * $this->bodyPitch
+            // (One pixel more: pdftohtml rounds positions to whole pixels.)
+            : $pitch <= 1.4 * $this->bodyPitch + 1
                 && (abs($line['left'] - $prev['left']) <= 2.5 * $size || (count($block['lines']) === 1 && $line['left'] < $prev['left']));
     }
 

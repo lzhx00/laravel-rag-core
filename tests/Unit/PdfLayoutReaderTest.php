@@ -153,6 +153,30 @@ class PdfLayoutReaderTest extends TestCase
         $this->assertSame("型號：X1\n\n重量：6.2 kg\n\n顏色：白色", $this->read($page)[0]);
     }
 
+    public function test_one_tightly_set_caption_does_not_stop_paragraphs_from_joining(): void
+    {
+        $long = '這是一般段落的內文，寫得很長很長很長，一直寫到右邊界才換行';
+        $rows = [];
+        $top  = 100;
+        foreach ([0, 1, 2] as $p) {
+            // Lines 23 or 24 apart, as pdftohtml rounds them; 12 more between paragraphs.
+            foreach (["第{$p}段{$long}", "接著{$long}", '段落的最後一行。'] as $i => $line) {
+                $rows[] = [$top, 76, $line];
+                $top   += $i % 2 ? 23 : 24;
+            }
+            $top += 12;
+        }
+        // A two-line caption set at 16.
+        $rows[] = [$top, 76, '圖一說明：第一行'];
+        $rows[] = [$top + 16, 76, '圖一說明：第二行'];
+
+        $paragraphs = explode("\n\n", $this->read($this->page($rows))[0]);
+
+        $this->assertCount(5, $paragraphs);
+        $this->assertStringEndsWith('段落的最後一行。', $paragraphs[0]);
+        $this->assertSame('圖一說明：第一行', $paragraphs[3]);
+    }
+
     public function test_two_headings_one_under_the_other_stay_two_and_unnumbered_ones_rank_with_the_numbered(): void
     {
         $page = $this->page([
