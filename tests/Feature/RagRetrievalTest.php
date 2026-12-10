@@ -91,6 +91,21 @@ class RagRetrievalTest extends TestCase
         $this->assertArrayNotHasKey('reasoning_effort', $answerOptions);
     }
 
+    public function test_strict_and_creative_answers_may_calculate_from_the_passages_numbers(): void
+    {
+        foreach (['strict', 'creative'] as $mode) {
+            $this->ask([['滿 5 年給 15 天，之後每滿 1 年加 1 天', 0.9]], ['mode' => $mode], question: '滿 7 年有幾天特休？');
+            $system = $this->messages[0]['content'];
+
+            $this->assertStringContainsString('計算', $system, $mode);
+            $this->assertStringContainsString('算式', $system, $mode);
+        }
+
+        // Still no facts from outside the passages.
+        $this->ask([['段落', 0.9]], ['mode' => 'strict']);
+        $this->assertStringContainsString('不得加入段落沒有的事實或數字', $this->messages[0]['content']);
+    }
+
     public function test_with_keyword_search_off_only_similarity_decides(): void
     {
         config(['rag.keyword_search' => false]);

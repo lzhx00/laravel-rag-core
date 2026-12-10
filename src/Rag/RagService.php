@@ -567,13 +567,15 @@ class RagService
         }
 
         if ($mode === 'creative') {
-            $system = "你是主動型專業助理，允許自由發揮，但不得捏造文件中不存在的具體事實或數據。使用繁體中文，完成後輸出 <END>。";
+            $system = "你是主動型專業助理，允許自由發揮，但不得捏造文件中不存在的具體事實或數據。依文件中的規則與數字計算出來的結果不算捏造，請寫出算式。使用繁體中文，完成後輸出 <END>。";
             $prompt = $body . "---\n問題：{$q}\n\n請直接作答。\n" . self::ANSWER_LANGUAGE . "\n";
             return [$system, $prompt, $usedCount];
         }
 
-        $system = "你是專業助理。請**僅依提供的段落資料**回答；不足時請說明「文件中沒有提及此內容」，**不要捏造**。使用繁體中文與 Markdown，**完成後務必輸出 <END>**。";
-        $prompt = $body . "---\n問題：{$q}\n\n請**僅根據上述段落內容作答**；若找不到足夠資訊，請回答：「文件中沒有提及此內容」。\n" . self::ANSWER_LANGUAGE . "\n";
+        // Rules and numbers in the passages may be calculated with: without this, small models refuse
+        // "滿 7 年幾天" because no passage says "7 年", or guess.
+        $system = "你是專業助理。請**僅依提供的段落資料**回答；段落裡的規則與數字可以拿來計算、推算或比較（例如依年資級距算天數、單價乘以數量），請寫出依據的段落與算式；但不得加入段落沒有的事實或數字。資料不足時請說明「文件中沒有提及此內容」，**不要捏造**。使用繁體中文與 Markdown，**完成後務必輸出 <END>**。";
+        $prompt = $body . "---\n問題：{$q}\n\n請**僅根據上述段落內容作答**，需要時可依段落中的規則計算；若段落沒有足夠資訊可回答或算出，請回答：「文件中沒有提及此內容」。\n" . self::ANSWER_LANGUAGE . "\n";
 
         return [$system, $prompt, $usedCount];
     }
