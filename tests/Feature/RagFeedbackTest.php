@@ -245,6 +245,33 @@ class RagFeedbackTest extends TestCase
         }
     }
 
+    public function test_numbers_written_in_han_numerals_are_read_as_values(): void
+    {
+        $same = fn(string $a, string $b) => VerifiedAnswers::sameSpecifics($a, $b);
+
+        $this->assertFalse($same('二〇一六年的規定', '二〇二六年的規定'));
+        $this->assertTrue($same('二〇二六年的規定', '2026 年的規定'));
+        $this->assertFalse($same('獎金十萬元', '獎金二十萬元'));
+        $this->assertTrue($same('三百五十元', '三百五元'));
+        $this->assertTrue($same('三百零五元', '305 元'));
+        $this->assertTrue($same('滿一年有幾天', '滿1年有幾天'));
+        $this->assertTrue($same('病假一年可以請幾天？', '病假最多能請幾天'));
+    }
+
+    public function test_feedback_works_for_a_strict_model_before_the_new_column_is_migrated(): void
+    {
+        $id = $this->rag()->query('病假可以請幾天？', 'kb')->id;
+        Schema::table('rag_queries', fn($table) => $table->dropColumn('verified_question'));
+        RagQuery::shouldBeStrict();
+
+        try {
+            $this->assertSame('correct', $this->feedback()->markCorrect($id)->verdict);
+            $this->assertSame('病假可以請幾天？', RagQuery::find($id)->verifiedQuestion());
+        } finally {
+            RagQuery::shouldBeStrict(false);
+        }
+    }
+
     public function test_a_confirmed_answer_alone_is_enough_to_answer_from(): void
     {
         $id = $this->confirmed('病假一年可以請幾天？', '全年以三十天為限。');

@@ -130,6 +130,54 @@ class PdfLayoutReaderTest extends TestCase
         $this->assertNull(PdfLayoutReader::pages('not xml'));
     }
 
+    public function test_list_items_and_short_lines_keep_their_own_line(): void
+    {
+        $page = $this->page([
+            [100, 76, '員工請假請依下列規定辦理，所有假別都要在系統上申請，並經主管核准：'],
+            [129, 76, '1. 事假需提前三天申請。'],
+            [158, 76, '2. 病假連續三天以上要附證明。'],
+            [187, 76, '型號：X1'],
+            [216, 76, '重量：6.2 kg'],
+        ]);
+
+        $this->assertSame(
+            "員工請假請依下列規定辦理，所有假別都要在系統上申請，並經主管核准：\n\n1. 事假需提前三天申請。\n\n2. 病假連續三天以上要附證明。\n\n型號：X1\n\n重量：6.2 kg",
+            $this->read($page)[0],
+        );
+    }
+
+    public function test_two_headings_one_under_the_other_stay_two_and_unnumbered_ones_rank_with_the_numbered(): void
+    {
+        $page = $this->page([
+            [100, 76, '第一章 總則', 'bold'],
+            [129, 76, '第一節 目的', 'bold'],
+            [170, 76, '本手冊說明公司的規定。'],
+            [220, 76, '前言', 'bold'],
+            [260, 76, '這是前言。'],
+            [300, 76, '第二章 請假', 'bold'],
+            [340, 76, '請假需事先申請。'],
+        ]);
+
+        $text = $this->read($page)[0];
+
+        $this->assertStringContainsString("# 第一章 總則\n\n## 第一節 目的", $text);
+        $this->assertStringContainsString("\n# 前言\n", $text);
+        $this->assertStringContainsString("\n# 第二章 請假\n", $text);
+    }
+
+    public function test_a_large_watermark_repeated_on_every_page_is_left_out(): void
+    {
+        $pages = [];
+        foreach ([1, 2] as $n) {
+            $pages[] = $this->page([
+                [500, 200, '機密文件', 'title'],
+                [200, 76, "第 {$n} 頁的內容，說明公司的規定。"],
+            ]);
+        }
+
+        $this->assertSame(['第 1 頁的內容，說明公司的規定。', '第 2 頁的內容，說明公司的規定。'], $this->read(...$pages));
+    }
+
     // ── Helpers ───────────────────────────────────────────────────────────────
 
     /** @param array<int, array{0: int, 1: int, 2: string, 3?: string}> $pieces  [top, left, text, style] */

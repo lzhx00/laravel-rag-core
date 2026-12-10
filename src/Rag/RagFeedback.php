@@ -69,7 +69,8 @@ class RagFeedback
 
         // Written only when there is something to write or clear, so a project that has not run the
         // migration adding the column can still give feedback without a key question.
-        $changes = ($question !== null || $query->verified_question !== null) ? ['verified_question' => $question] : [];
+        // (Read from the attributes: a model in strict mode throws for a column that is not there.)
+        $changes = ($question !== null || ($query->getAttributes()['verified_question'] ?? null) !== null) ? ['verified_question' => $question] : [];
         $query->forceFill($changes);
 
         // The question's vector is stored before the record says "confirmed". If the embedding

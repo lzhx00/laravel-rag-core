@@ -95,6 +95,13 @@ class StreamFailureTest extends TestCase
         $this->assertStringContainsString('spent the tokens thinking', $message);
     }
 
+    public function test_a_stream_that_only_thinks_says_so_instead_of_passing_as_an_empty_answer(): void
+    {
+        $this->serve('only-thinks');
+
+        $this->assertStringContainsString('only thought and wrote no answer', $this->failure());
+    }
+
     public function test_a_model_that_refuses_reasoning_effort_is_streamed_again_without_it(): void
     {
         $this->serve('cannot-think');

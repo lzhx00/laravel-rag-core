@@ -56,7 +56,8 @@ class RagQuery extends Model
     /** The question a confirmed answer is found by: the one given when it was confirmed, else the one asked. */
     public function verifiedQuestion(): string
     {
-        $given = trim((string) $this->verified_question);
+        // From the attributes: the column may not be migrated yet, and strict models throw for that.
+        $given = trim((string) ($this->getAttributes()['verified_question'] ?? ''));
 
         return $given !== '' ? $given : (string) $this->question;
     }

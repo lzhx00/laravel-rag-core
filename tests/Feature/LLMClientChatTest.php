@@ -77,6 +77,25 @@ class LLMClientChatTest extends TestCase
         $this->assertArrayNotHasKey('reasoning_effort', $this->sent[2]);
     }
 
+    public function test_a_refused_value_is_remembered_not_the_parameter(): void
+    {
+        // gpt-5 refuses "none" but takes "low": the keyword calls must not cost the answers their setting.
+        config(['rag.chat_model' => 'refuses-none']);
+        Http::fake(function (Request $request) {
+            $this->sent[] = $request->data();
+
+            return ($request->data()['reasoning_effort'] ?? null) === 'none'
+                ? Http::response(['error' => ['message' => "Unsupported value: 'reasoning_effort' does not support 'none'"]], 400)
+                : Http::response(['choices' => [['message' => ['content' => '答案'], 'finish_reason' => 'stop']]]);
+        });
+        $llm = new LLMClient();
+
+        $llm->chat($this->question(), ['reasoning_effort' => 'none']);
+        $llm->chat($this->question(), ['reasoning_effort' => 'low']);
+
+        $this->assertSame('low', end($this->sent)['reasoning_effort']);
+    }
+
     public function test_other_errors_are_not_retried(): void
     {
         config(['rag.chat_model' => 'some-model']);

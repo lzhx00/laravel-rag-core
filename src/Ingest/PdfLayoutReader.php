@@ -38,6 +38,9 @@ final class PdfLayoutReader
 
     private const MAX_HEADING_CHARS = 50;
 
+    /** The start of a list item: "- ", "1. ", "2）", "（三）". */
+    private const LIST_ITEM = '/^(?:[-•*·‧●○■□]|\d+[.、)）]|[（(]?[一二三四五六七八九十]+[、）)])\s*/u';
+
     private float $bodySize = 0.0;
     private float $bodyPitch = 0.0;
     private bool $boldBody = false;
@@ -67,7 +70,14 @@ final class PdfLayoutReader
         foreach ($pages as $number => $page) {
             $lines[$number] = [];
             foreach ($this->regions($page['pieces'], $page['width'], $page['height']) as $region) {
-                array_push($lines[$number], ...$this->lines($region));
+                $regionLines = $this->lines($region);
+
+                // Where the region's full lines end: a line that stops well short of it ended on purpose.
+                $plain = array_filter($regionLines, fn(array $l) => count($l['cells']) === 1) ?: $regionLines;
+                $edge  = $plain === [] ? 0.0 : max(array_column($plain, 'right'));
+                foreach ($regionLines as $l) {
+                    $lines[$number][] = $l + ['edge' => $edge];
+                }
             }
         }
 
@@ -323,6 +333,7 @@ final class PdfLayoutReader
     /**
      * Text near the top or bottom edge that comes back at the same place on most pages (a company
      * name, a document number, "第 3 頁"), and bare page numbers there, are not part of the content.
+     * Very large text repeated at the same place anywhere on the page is a watermark.
      */
     private function withoutHeadersAndFooters(array $lines, array $pages): array
     {
@@ -330,18 +341,20 @@ final class PdfLayoutReader
         $key   = fn(array $line) => preg_replace(['/\d+/u', '/\s+/u'], ['#', ''], $line['text']) . '@' . (int) round($line['top'] / 15);
         $seen  = [];
 
+        $candidate = fn(array $line, int $number) => $this->inMargin($line, $pages[$number]['height']) || $line['size'] >= 1.5 * $this->bodySize;
+
         foreach ($lines as $number => $pageLines) {
             foreach ($pageLines as $line) {
-                if ($this->inMargin($line, $pages[$number]['height'])) {
+                if ($candidate($line, $number)) {
                     $seen[$key($line)][$number] = true;
                 }
             }
         }
 
         foreach ($lines as $number => $pageLines) {
-            $lines[$number] = array_values(array_filter($pageLines, function (array $line) use ($number, $pages, $seen, $key, $count) {
-                if (!$this->inMargin($line, $pages[$number]['height'])) return true;
-                if (preg_match('/^[\s\-–—]*(?:第\s*)?\d+(?:\s*[\/／]\s*\d+)?(?:\s*頁)?[\s\-–—]*$|^page\s+\d+(?:\s+of\s+\d+)?$/iu', $line['text'])) return false;
+            $lines[$number] = array_values(array_filter($pageLines, function (array $line) use ($number, $pages, $seen, $key, $count, $candidate) {
+                if (!$candidate($line, $number)) return true;
+                if ($this->inMargin($line, $pages[$number]['height']) && preg_match('/^[\s\-–—]*(?:第\s*)?\d+(?:\s*[\/／]\s*\d+)?(?:\s*頁)?[\s\-–—]*$|^page\s+\d+(?:\s+of\s+\d+)?$/iu', $line['text'])) return false;
 
                 $pagesWithIt = count($seen[$key($line)] ?? []);
 
@@ -441,16 +454,22 @@ final class PdfLayoutReader
         $size  = max($line['size'], $prev['size']);
 
         if ($pitch <= 0) return false;
-        if ($kind !== 'table' && abs($line['size'] - $prev['size']) > 0.15 * $size) return false;
+        if ($kind === 'table') return $pitch <= 3 * $size;
+        if (abs($line['size'] - $prev['size']) > 0.15 * $size) return false;
 
-        return match ($kind) {
+        // A line that starts a list item or a numbered part starts something new, and a line that
+        // stopped well short of the region's right edge was ended on purpose (a list item, a label,
+        // the last line of a paragraph), unless it stopped in mid-sentence.
+        if (preg_match(self::LIST_ITEM, $line['text']) || DocumentOutline::headingLevel($line['text']) !== null) return false;
+        $full = $prev['right'] >= $prev['edge'] - 4 * $size || preg_match('/[，、,]$/u', $prev['text']);
+        if (!$full) return false;
+
+        return $kind === 'heading'
             // A heading too long for one line.
-            'heading'   => $pitch <= 1.6 * $size,
-            'table'     => $pitch <= 3 * $size,
+            ? $pitch <= 1.6 * $size
             // The left edge stays put; the first line may be indented, the others not.
-            default     => $pitch <= 1.4 * $this->bodyPitch
-                && (abs($line['left'] - $prev['left']) <= 2.5 * $size || (count($block['lines']) === 1 && $line['left'] < $prev['left'])),
-        };
+            : $pitch <= 1.4 * $this->bodyPitch
+                && (abs($line['left'] - $prev['left']) <= 2.5 * $size || (count($block['lines']) === 1 && $line['left'] < $prev['left']));
     }
 
     private function blockText(array $block): string
@@ -497,10 +516,22 @@ final class PdfLayoutReader
             return count($classes) - 1;
         };
 
+        // An unnumbered heading ("前言", "附錄") ranks with the top numbering of its size, not above it.
+        $top = [];
+        foreach ($blocks as $pageBlocks) {
+            foreach ($pageBlocks as $block) {
+                if ($block['type'] === 'heading' && $block['pattern'] !== null) {
+                    $class       = $classOf($block['size']);
+                    $top[$class] = min($top[$class] ?? PHP_INT_MAX, $block['pattern']);
+                }
+            }
+        }
+        $keyOf = fn(array $block) => $classOf($block['size']) * 10 + ($block['pattern'] ?? $top[$classOf($block['size'])] ?? 0);
+
         $keys = [];
         foreach ($blocks as $pageBlocks) {
             foreach ($pageBlocks as $block) {
-                if ($block['type'] === 'heading') $keys[] = $classOf($block['size']) * 10 + ($block['pattern'] ?? 0);
+                if ($block['type'] === 'heading') $keys[] = $keyOf($block);
             }
         }
         $keys  = array_values(array_unique($keys));
@@ -512,7 +543,7 @@ final class PdfLayoutReader
             $out = [];
             foreach ($pageBlocks as $block) {
                 $out[] = $block['type'] === 'heading'
-                    ? str_repeat('#', min(6, $level[$classOf($block['size']) * 10 + ($block['pattern'] ?? 0)] + 1)) . ' ' . preg_replace('/\s*\n\s*/u', ' ', $block['text'])
+                    ? str_repeat('#', min(6, $level[$keyOf($block)] + 1)) . ' ' . preg_replace('/\s*\n\s*/u', ' ', $block['text'])
                     : $block['text'];
             }
             $pages[] = implode("\n\n", $out);

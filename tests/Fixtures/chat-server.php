@@ -26,6 +26,15 @@ if ($case === 'cannot-think' && isset($request['reasoning_effort'])) {
     return;
 }
 
+if ($case === 'only-thinks') {
+    // Thinks, then stops without a word of the answer.
+    header('Content-Type: text/event-stream');
+    echo 'data: ' . json_encode(['choices' => [['delta' => ['content' => '', 'reasoning' => 'Hmm'], 'finish_reason' => null]]]) . "\n\n";
+    echo 'data: ' . json_encode(['choices' => [['delta' => [], 'finish_reason' => 'stop']]]) . "\n\n";
+    echo "data: [DONE]\n\n";
+    return;
+}
+
 if ($case === 'thinks') {
     // A thinking model that uses up max_tokens before it writes a word of the answer.
     header('Content-Type: text/event-stream');

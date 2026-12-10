@@ -731,6 +731,16 @@ class IngestServiceTest extends TestCase
         $this->assertSame(['the engine could not tell which way up the pages are'], $this->result->warnings);
     }
 
+    public function test_a_short_scan_ocr_failed_on_is_an_error_not_a_file_without_text(): void
+    {
+        $this->fakeScannedPdf(pages: 2);
+
+        $this->expectException(\Lzhx00\RagCore\Exceptions\ServiceException::class);
+        $this->expectExceptionMessageMatches('/failed on 2 of 2 pages of scan\.pdf/');
+
+        $this->ingest($this->document('scan.pdf', '%PDF-1.4'), ocr: $this->ocr(fn() => throw new OcrException('connection refused')));
+    }
+
     public function test_a_scan_is_given_up_when_ocr_keeps_failing(): void
     {
         $this->fakeScannedPdf(pages: 8);

@@ -322,6 +322,10 @@ class IngestService
             throw new ServiceException("{$name} was written, but its earlier version could not be removed, so both are stored now. Ingest it again to clear the old one. " . $e->getMessage(), 0, $e);
         }
 
+        if ($replaced > 0 && $fileOnly) {
+            $this->warnings[] = "the {$replaced} passages of the earlier version were replaced by this record of its name";
+        }
+
         // The document changed: answers confirmed against its old text can no longer be trusted.
         if ($replaced > 0) {
             try {
@@ -632,6 +636,7 @@ class IngestService
         $texts    = [];
         $page     = 0;
         $failures = 0;
+        $failed   = 0;
 
         try {
             for ($first = 1; ; $first += self::OCR_PAGE_BATCH) {
@@ -645,6 +650,8 @@ class IngestService
                         $this->warnings[] = "page {$page}: no text was recognised";
                     } elseif ($text !== null) {
                         $texts[] = $text;
+                    } else {
+                        $failed++;
                     }
                 }
 
@@ -654,6 +661,10 @@ class IngestService
             File::deleteDirectory($dir);
         }
 
+        if ($texts === [] && $failed > 0) {
+            // OCR failing is not the same as a page without text: stored by its name, it would look done.
+            throw new ServiceException("OCR (" . $this->ocr->name() . ") failed on {$failed} of {$page} pages of {$this->docName} and read nothing on the others.");
+        }
         if ($texts === []) {
             throw new NoTextException('OCR (' . $this->ocr->name() . ') found no text in ' . $this->docName);
         }
@@ -813,7 +824,11 @@ class IngestService
         }
 
         $pages = PdfLayoutReader::pages($result->output());
-        if ($pages === null || trim(implode('', $pages)) === '') {
+        if ($pages === null) {
+            Log::info('IngestService: what pdftohtml returned could not be read as XML, reading the PDF with pdftotext', ['file' => $this->docName]);
+            return null;
+        }
+        if (trim(implode('', $pages)) === '') {
             return null;
         }
 

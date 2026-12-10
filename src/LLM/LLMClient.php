@@ -11,7 +11,7 @@ use Lzhx00\RagCore\Exceptions\ServiceException;
 
 class LLMClient
 {
-    /** Servers and models that refused reasoning_effort in this process; it is no longer sent to them. */
+    /** Server, model and value combinations refused in this process; that value is no longer sent to that model. */
     private static array $noReasoningEffort = [];
 
     /**
@@ -170,8 +170,9 @@ class LLMClient
             throw new ServiceException('The answer stream ended before the chat model said it was finished, so the answer is incomplete.');
         }
 
-        // Cut off before a word of the answer: asking it to go on would only start the thinking again.
-        if (!$wrote && $this->isLengthLimit((string) $finishReason)) {
+        // Cut off before a word of the answer, or only thinking: asking it to go on would only start
+        // the thinking again, and an empty answer would read as "not in the documents".
+        if (!$wrote && ($thought || $this->isLengthLimit((string) $finishReason))) {
             throw new ServiceException($this->emptyAnswer($payload, (string) $finishReason, $thought));
         }
 
@@ -249,7 +250,7 @@ class LLMClient
         if (!isset($payload['reasoning_effort']) || !in_array($status, [400, 422], true)) return false;
         if (!preg_match('/reasoning|think/i', $error)) return false;
 
-        self::$noReasoningEffort[$this->chatUrl('') . '|' . $payload['model']] = true;
+        self::$noReasoningEffort[$this->chatUrl('') . '|' . $payload['model'] . '|' . $payload['reasoning_effort']] = true;
         Log::warning('LLMClient: the chat model refused reasoning_effort; it is sent without it from now on', [
             'model' => $payload['model'], 'reasoning_effort' => $payload['reasoning_effort'], 'error' => mb_substr($error, 0, 200),
         ]);
@@ -277,7 +278,7 @@ class LLMClient
         if ($this->isLengthLimit($finishReason)) {
             return "The chat model ({$model}) reached its length limit (max_tokens {$payload['max_tokens']}) before writing any answer"
                 . ($thought
-                    ? ': it spent the tokens thinking. Set reasoning_effort lower (CHAT_REASONING_EFFORT, or none), or allow more max_tokens.'
+                    ? ': it spent the tokens thinking. Send a lower reasoning_effort (CHAT_REASONING_EFFORT for answers, CHAT_KEYWORD_REASONING_EFFORT for helper calls; none turns thinking off), or allow more max_tokens.'
                     : '.');
         }
 
@@ -400,7 +401,8 @@ class LLMClient
         ];
 
         $effort = trim((string) (array_key_exists('reasoning_effort', $options) ? $options['reasoning_effort'] : config('rag.chat_reasoning_effort', '')));
-        if ($effort !== '' && !isset(self::$noReasoningEffort[$this->chatUrl('') . '|' . $payload['model']])) {
+        // A model that refused "none" may still take "low": what is remembered is the value.
+        if ($effort !== '' && !isset(self::$noReasoningEffort[$this->chatUrl('') . '|' . $payload['model'] . '|' . $effort])) {
             $payload['reasoning_effort'] = $effort;
         }
 

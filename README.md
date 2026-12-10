@@ -91,7 +91,12 @@ php artisan migrate
 php artisan rag:install
 ```
 
-`migrate` 會建立 `rag_queries` 資料表，用來存問答記錄。從舊版升級時也要再跑一次 `migrate`（0.3.0 加了 `verified_question` 欄位）。0.3.0 改了 PDF 的讀法，已經入庫的 PDF 要重新入庫，段落和章節才會更新。沒跑的話還是可以問答，只是不會有記錄編號，也就沒辦法回報答案對錯。
+`migrate` 會建立 `rag_queries` 資料表，用來存問答記錄。沒跑的話還是可以問答，只是不會有記錄編號，也就沒辦法回報答案對錯。
+
+從 0.2 升級到 0.3 時：
+
+- 再跑一次 `migrate`，加上 `verified_question` 欄位。
+- 把所有文件重新入庫。0.3 改了 PDF 的讀法，也把檔名加進每一段的向量，舊的段落不會自己更新。
 
 `rag:install` 會建立放文件用的資料夾 `storage/app/documents`。
 

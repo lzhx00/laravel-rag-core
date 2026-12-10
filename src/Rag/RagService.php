@@ -3,6 +3,7 @@
 namespace Lzhx00\RagCore\Rag;
 
 use Lzhx00\RagCore\Exceptions\CollectionNotFoundException;
+use Lzhx00\RagCore\Exceptions\ServiceException;
 use Lzhx00\RagCore\Models\RagQuery;
 use Lzhx00\RagCore\LLM\LLMClient;
 use Lzhx00\RagCore\LLM\KeywordParser;
@@ -89,14 +90,21 @@ class RagService
         $shown   = '';
 
         for ($round = 0; ; $round++) {
-            $finish = $this->llm->stream($messages, $chatOptions, function (string $delta) use (&$accum, &$pending, &$shown, $onText) {
-                if ($delta === '') return;
-                $accum  .= $delta;
-                $visible = $this->stripEndMarker($pending, $delta);
-                if ($visible === '') return;
-                $shown .= $visible;
-                $onText($visible);
-            });
+            try {
+                $finish = $this->llm->stream($messages, $chatOptions, function (string $delta) use (&$accum, &$pending, &$shown, $onText) {
+                    if ($delta === '') return;
+                    $accum  .= $delta;
+                    $visible = $this->stripEndMarker($pending, $delta);
+                    if ($visible === '') return;
+                    $shown .= $visible;
+                    $onText($visible);
+                });
+            } catch (ServiceException $e) {
+                // Part of the answer has been shown already; it is kept, and recorded, as it is.
+                if ($round === 0 || trim($accum) === '') throw $e;
+                Log::warning('RagService: asking the model to go on failed; the answer is kept as far as it got', ['error' => $e->getMessage()]);
+                break;
+            }
 
             if (!$this->isTruncated($accum, $finish) || $round >= 20) break;
 
