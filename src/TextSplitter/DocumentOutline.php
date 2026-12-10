@@ -80,7 +80,7 @@ final class DocumentOutline
             // "1.1 Scope", "2.3.1 ..." — a lone "1." is as likely to be a list item, so it is not counted,
             // and a number followed only by a unit ("6.2 kg", "1.2 億", "3.5 cm") is a value.
             preg_match('/^(\d+(?:\.\d+){1,3})\s+\S/u', $line, $m) === 1
-                && !preg_match('/^\d+(?:\.\d+)+\s*(?:(?:k?g|mg|[mck]?m|ml|L|k?W|V|mAh|[kMG]?Hz|dB|h|min|s|[KMGT]B|°C|%)(?:[³²]|\/\w+)*|[億萬千百元倍％]|公[斤分里尺升]|分貝|小時|個月|坪)$/u', $line) => substr_count($m[1], '.') + 1,
+                && !preg_match('/^\d+(?:\.\d+)+\s*(?:(?:k?g|mg|[mck]?m|ml|l|k?w|v|mah|[kmg]?hz|db|h|min|s|[kmgt]b|°c|%)(?:[³²]|\/\w+)*|[億萬千百元倍％]+|公[斤分里尺升]|分貝|小時|個月|[天日年週坪])$/iu', $line) => substr_count($m[1], '.') + 1,
             default                                                         => null,
         };
     }

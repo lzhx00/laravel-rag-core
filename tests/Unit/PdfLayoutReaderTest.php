@@ -213,6 +213,20 @@ class PdfLayoutReaderTest extends TestCase
         }
     }
 
+    public function test_a_two_line_paragraph_set_at_one_and_a_half_lines_stays_one(): void
+    {
+        $long = '這是一般段落的內文，寫得很長很長很長，一直寫到右邊界才換行';
+        $rows = [[100, 76, "第一段{$long}"], [121, 76, '第一段的最後一行。'],
+                 // Set at 1.5 lines: 32 apart, its second line the end of it.
+                 [163, 76, "第二段{$long}"], [195, 76, '短句結尾。'],
+                 [240, 76, "第三段{$long}"], [261, 76, '第三段的最後一行。']];
+
+        $paragraphs = explode("\n\n", $this->read($this->page($rows))[0]);
+
+        $this->assertCount(3, $paragraphs);
+        $this->assertStringEndsWith('短句結尾。', $paragraphs[1]);
+    }
+
     public function test_two_headings_one_under_the_other_stay_two_and_unnumbered_ones_rank_with_the_numbered(): void
     {
         $page = $this->page([

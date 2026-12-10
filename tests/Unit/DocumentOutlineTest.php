@@ -64,7 +64,7 @@ class DocumentOutlineTest extends TestCase
 
     public function test_a_number_followed_only_by_a_unit_is_a_value_not_a_heading(): void
     {
-        foreach (['6.2 kg', '1.2 億', '4.5 m³/h', '2.4 GHz'] as $value) {
+        foreach (['6.2 kg', '1.2 億', '4.5 m³/h', '2.4 GHz', '1.5 KG', '1.2 億元', '0.5 天', '1.5 年'] as $value) {
             $this->assertNull(\Lzhx00\RagCore\TextSplitter\DocumentOutline::headingLevel($value), $value);
         }
         $this->assertSame(3, \Lzhx00\RagCore\TextSplitter\DocumentOutline::headingLevel('2.3.1 Scope'));

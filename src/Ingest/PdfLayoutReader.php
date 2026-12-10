@@ -539,15 +539,19 @@ final class PdfLayoutReader
         // The usual line spacing, one pixel more for pdftohtml's rounding. A document may set some
         // paragraphs at 1.5 lines (about 1.52 times single): up to 1.6 times the usual spacing is
         // taken as that after a line that plainly runs on (it reaches the edge in mid-sentence),
-        // and only when the next line keeps the same spacing, since one wider gap alone is the
-        // space between two paragraphs. A paragraph then keeps the spacing its own lines set.
+        // and only when the next line keeps the same spacing, or this line is plainly the last of
+        // the paragraph (short, a sentence end, a wider gap after it): one wider gap before a line
+        // that runs on is the space between two paragraphs. A paragraph then keeps the spacing its
+        // own lines set.
         $limit = 1.4 * $this->bodyPitch + 1;
         if (count($block['lines']) >= 2) {
             $own   = $prev['top'] - $block['lines'][count($block['lines']) - 2]['top'];
             $limit = max($limit, 1.15 * $own + 1);
-        } elseif (!self::endsSentence($prev['text']) && $next !== null && $pitch <= 1.6 * $this->bodyPitch + 1
-            && abs(($next['top'] - $line['top']) - $pitch) <= 0.1 * $pitch + 1) {
-            $limit = $pitch;
+        } elseif (!self::endsSentence($prev['text']) && $pitch <= 1.6 * $this->bodyPitch + 1) {
+            $after = $next === null ? INF : $next['top'] - $line['top'];
+            $keeps = abs($after - $pitch) <= 0.1 * $pitch + 1;
+            $ends  = $line['right'] < $line['edge'] - 4 * $size && self::endsSentence($line['text']) && $after > $pitch + 1;
+            if ($keeps || $ends) $limit = $pitch;
         }
 
         // The left edge stays put; the first line may be indented, the others not.
