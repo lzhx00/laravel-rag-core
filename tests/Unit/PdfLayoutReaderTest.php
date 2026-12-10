@@ -201,6 +201,18 @@ class PdfLayoutReaderTest extends TestCase
         $this->assertCount(2, explode("\n\n", $this->read($this->page($rows))[0]));
     }
 
+    public function test_a_single_wider_gap_is_between_paragraphs_whatever_the_last_line_ends_with(): void
+    {
+        $long = '這是一般段落的內文，寫得很長很長很長，一直寫到右邊界才換行';
+        // Lines 21 apart, paragraphs 31 apart (Word's single spacing with 6pt after); the last lines
+        // fill the width and end in a closing quote, a bracket, a letter.
+        foreach (['」', '）', 'A'] as $end) {
+            $rows = [[100, 76, "第一段{$long}"], [121, 76, "第一段{$long}{$end}"], [152, 76, "第二段{$long}"], [173, 76, "第二段{$long}{$end}"]];
+
+            $this->assertCount(2, explode("\n\n", $this->read($this->page($rows))[0]), $end);
+        }
+    }
+
     public function test_two_headings_one_under_the_other_stay_two_and_unnumbered_ones_rank_with_the_numbered(): void
     {
         $page = $this->page([

@@ -507,6 +507,8 @@ class IngestServiceTest extends TestCase
 
         $this->assertSame('pdftotext', $added[0]['metadata']['extract_engine']);
         $this->assertDoesNotMatchRegularExpression('/SPEC-X1-2026[ \t]*PM/u', $text);
+        // Without the layout the headings are guessed from the text, but "6.2 kg" is still a value.
+        $this->assertStringNotContainsString('kg', implode(' ', array_column(array_column($added, 'metadata'), 'section')));
         $this->assertStringContainsString('示範科技', $text);
     }
 

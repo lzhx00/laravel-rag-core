@@ -448,7 +448,7 @@ final class PdfLayoutReader
                 }
 
                 $all[] = $pitch;
-                if ($a['right'] >= $a['edge'] - 4 * $a['size'] && !preg_match('/[。！？!?：:；;]$/u', $a['text'])) {
+                if ($a['right'] >= $a['edge'] - 4 * $a['size'] && !self::endsSentence($a['text'])) {
                     $runOn[] = $pitch;
                 }
             }
@@ -471,13 +471,13 @@ final class PdfLayoutReader
     {
         $blocks = [];
 
-        foreach ($lines as $line) {
+        foreach ($lines as $i => $line) {
             $last  = array_key_last($blocks);
             $prev  = $last === null ? null : $blocks[$last];
             $table = count($line['cells']) > 1;
             $kind  = $table ? 'table' : ($this->looksLikeHeading($line) ? 'heading' : 'paragraph');
 
-            if ($prev !== null && $prev['type'] === $kind && $this->continues($prev, $line, $kind)) {
+            if ($prev !== null && $prev['type'] === $kind && $this->continues($prev, $line, $kind, $lines[$i + 1] ?? null)) {
                 $blocks[$last]['lines'][] = $line;
                 continue;
             }
@@ -516,7 +516,7 @@ final class PdfLayoutReader
     }
 
     /** Does $line carry on the block before it? */
-    private function continues(array $block, array $line, string $kind): bool
+    private function continues(array $block, array $line, string $kind, ?array $next = null): bool
     {
         $prev  = end($block['lines']);
         $pitch = $line['top'] - $prev['top'];
@@ -537,22 +537,28 @@ final class PdfLayoutReader
         if ($kind === 'heading') return $pitch <= 1.6 * $size;
 
         // The usual line spacing, one pixel more for pdftohtml's rounding. A document may set some
-        // paragraphs at 1.5 lines: after a line that plainly runs on (it reaches the edge in
-        // mid-sentence) up to 1.6 times the usual spacing is allowed (1.5-line spacing is about
-        // 1.52; a gap between paragraphs is usually 1.7 or more), and a paragraph keeps the
-        // spacing its own lines set.
+        // paragraphs at 1.5 lines (about 1.52 times single): up to 1.6 times the usual spacing is
+        // taken as that after a line that plainly runs on (it reaches the edge in mid-sentence),
+        // and only when the next line keeps the same spacing, since one wider gap alone is the
+        // space between two paragraphs. A paragraph then keeps the spacing its own lines set.
         $limit = 1.4 * $this->bodyPitch + 1;
-        if (!preg_match('/[。！？!?：:；;]$/u', $prev['text'])) {
-            $limit = max($limit, 1.6 * $this->bodyPitch + 1);
-        }
         if (count($block['lines']) >= 2) {
             $own   = $prev['top'] - $block['lines'][count($block['lines']) - 2]['top'];
             $limit = max($limit, 1.15 * $own + 1);
+        } elseif (!self::endsSentence($prev['text']) && $next !== null && $pitch <= 1.6 * $this->bodyPitch + 1
+            && abs(($next['top'] - $line['top']) - $pitch) <= 0.1 * $pitch + 1) {
+            $limit = $pitch;
         }
 
         // The left edge stays put; the first line may be indented, the others not.
         return $pitch <= $limit
             && (abs($line['left'] - $prev['left']) <= 2.5 * $size || (count($block['lines']) === 1 && $line['left'] < $prev['left']));
+    }
+
+    /** Does the line end a sentence? Closing quotes and brackets after the mark do not count. */
+    private static function endsSentence(string $text): bool
+    {
+        return preg_match('/[。！？!?：:；;.．](?:[」』）)\]】〕"\'”’》〉]*)$/u', rtrim($text)) === 1;
     }
 
     private function blockText(array $block): string
