@@ -445,8 +445,60 @@ class IngestServiceTest extends TestCase
         $this->assertTrue(Cache::lock('rag:ingest:' . md5('kb'), 60)->get(), 'lock was not released after a failed ingest');
     }
 
+    public function test_a_pdf_is_read_from_its_layout_with_headings_tables_and_ordinary_characters(): void
+    {
+        $this->requireProgram('pdftohtml');
+
+        $added    = $this->ingest(dirname(__DIR__) . '/Fixtures/documents/產品與技術/AirPure-X1產品規格書.pdf');
+        $passages = array_values(array_filter($added, fn(array $item) => $item['metadata']['chunk_type'] === 'text'));
+        $text     = implode("\n", array_column($passages, 'text'));
+        $outline  = array_values(array_filter($added, fn(array $item) => $item['metadata']['chunk_type'] === 'doc_outline'))[0]['text'];
+
+        $this->assertSame('pdftohtml', $added[0]['metadata']['extract_engine']);
+        // Headings come from size and boldness: the table's "6.2 kg" is a value, not a chapter.
+        $this->assertSame("文件：AirPure-X1產品規格書.pdf\n章節：\n- 一、規格\n- 二、效能\n- 三、濾網\n- 四、保固", $outline);
+        $sections = array_column(array_column($passages, 'metadata'), 'section');
+        $this->assertContains('AirPure X1 產品規格書 › 一、規格', $sections);
+        $this->assertEmpty(array_filter($sections, fn(string $section) => str_contains($section, 'kg')));
+        $this->assertStringContainsString('重量 | 6.2 kg | 7.0 kg', $text);
+        // The document number and the "PM12" drawn in the product picture stay apart.
+        $this->assertStringContainsString('SPEC-X1-2026', $text);
+        $this->assertDoesNotMatchRegularExpression('/SPEC-X1-2026[ \t]*PM/u', $text);
+        // The font maps 示 and 文 to Kangxi radicals.
+        $this->assertStringContainsString('示範科技', $text);
+        $this->assertDoesNotMatchRegularExpression('/[\x{2F00}-\x{2FDF}]/u', $text);
+    }
+
+    public function test_the_plain_text_reader_can_be_chosen_and_still_keeps_codes_on_separate_lines_apart(): void
+    {
+        $this->requireProgram('pdftotext');
+        config(['rag.pdf_reader' => 'text']);
+
+        $added = $this->ingest(dirname(__DIR__) . '/Fixtures/documents/產品與技術/AirPure-X1產品規格書.pdf');
+        $text  = implode("\n", array_column($added, 'text'));
+
+        $this->assertSame('pdftotext', $added[0]['metadata']['extract_engine']);
+        $this->assertDoesNotMatchRegularExpression('/SPEC-X1-2026[ \t]*PM/u', $text);
+        $this->assertStringContainsString('示範科技', $text);
+    }
+
+    public function test_a_pdf_pdftohtml_cannot_read_is_read_with_pdftotext(): void
+    {
+        Process::fake([
+            'pdftohtml *' => Process::result('', 'pdftohtml: command not found', 127),
+            '*'           => Process::result("第一頁的內容，說明請假規定與流程。\f"),
+        ]);
+
+        $added = $this->ingest($this->document('handbook.pdf', '%PDF-1.4 not read in this test'));
+
+        Process::assertRan(fn($process) => $process->command[0] === 'pdftohtml' && in_array('-xml', $process->command, true));
+        $this->assertSame('pdftotext', $added[0]['metadata']['extract_engine']);
+        $this->assertStringContainsString('第一頁的內容', $added[0]['text']);
+    }
+
     public function test_pdf_text_comes_from_pdftotext_one_page_after_another(): void
     {
+        config(['rag.pdf_reader' => 'text']);
         Process::fake(['*' => Process::result("第一頁的內容，說明請假規定與流程。\f第二頁的內容，說明出差費用的報銷方式。\f")]);
 
         $added = $this->ingest($this->document('handbook.pdf', '%PDF-1.4 not read in this test'));
@@ -884,6 +936,13 @@ class IngestServiceTest extends TestCase
             . "## 第一章 請假\n\n" . $body('特別休假的天數依年資計算。') . "\n\n"
             . "## 第二章 出差\n\n" . $body('出差費用須於十個工作天內報銷。') . "\n\n"
             . "## 第三章 資安\n\n" . $body('密碼每九十天須更換一次。');
+    }
+
+    private function requireProgram(string $name): void
+    {
+        if (trim((string) shell_exec('command -v ' . escapeshellarg($name) . ' 2>/dev/null')) === '') {
+            $this->markTestSkipped("{$name} (Poppler) is not installed.");
+        }
     }
 
     /** Ingest one file with a vector DB that records what was added. */

@@ -14,9 +14,10 @@ final class StructureSplitter
     private int $minBeforeHeading;
 
     /**
-     * @param int $target  a passage is closed at the next paragraph once it has this many characters
+     * @param int  $target        a passage is closed at the next paragraph once it has this many characters
+     * @param bool $markdownOnly  only Markdown headings count as headings (see DocumentOutline::parse())
      */
-    public function __construct(private int $target = 400)
+    public function __construct(private int $target = 400, private bool $markdownOnly = false)
     {
         $this->target           = max(50, $target);
         $this->max              = (int) round($this->target * 1.75);
@@ -98,7 +99,7 @@ final class StructureSplitter
 
             if (trim($line) === '') {
                 $paragraph();
-            } elseif (DocumentOutline::headingLevel($line) !== null) {
+            } elseif (DocumentOutline::headingLevel($line, $this->markdownOnly) !== null) {
                 $paragraph();
                 $units[] = ['start' => $offset, 'end' => $offset + $bytes, 'length' => mb_strlen(trim($line), 'UTF-8'), 'heading' => true];
             } else {

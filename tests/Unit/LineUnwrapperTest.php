@@ -67,4 +67,18 @@ class LineUnwrapperTest extends TestCase
 
         $this->assertSame($text, LineUnwrapper::unwrap($text));
     }
+
+    public function test_a_code_at_the_end_of_a_line_is_not_joined_to_a_code_on_the_next(): void
+    {
+        // "PM 12" is text drawn in a picture under the document number.
+        $text = "示範科技股份有限公司 產品部 文件編號 SPEC-X1-2026\nPM 12\n\n"
+              . "AirPure X1 是示範科技的第三代智慧空氣清淨機，採用 H13 等級\n"
+              . "HEPA 濾網與活性碳複合濾網，最高風速的噪音比 X1 低 5\n"
+              . "分貝。";
+
+        $this->assertSame(
+            "示範科技股份有限公司 產品部 文件編號 SPEC-X1-2026\nPM 12\n\nAirPure X1 是示範科技的第三代智慧空氣清淨機，採用 H13 等級 HEPA 濾網與活性碳複合濾網，最高風速的噪音比 X1 低 5 分貝。",
+            LineUnwrapper::unwrap($text),
+        );
+    }
 }

@@ -7,6 +7,7 @@ use Lzhx00\RagCore\Ocr\NoOcr;
 use Lzhx00\RagCore\Ocr\OcrEngine;
 use Lzhx00\RagCore\Ocr\OcrResult;
 use Lzhx00\RagCore\Rag\VerifiedAnswers;
+use Lzhx00\RagCore\TextSplitter\CjkCompatibility;
 use Lzhx00\RagCore\TextSplitter\DocumentOutline;
 use Lzhx00\RagCore\TextSplitter\LineUnwrapper;
 use Lzhx00\RagCore\TextSplitter\StructureSplitter;
@@ -55,6 +56,9 @@ class IngestService
 
     /** What read the current file's text; stored with its chunks. */
     private string $extractedWith = '';
+
+    /** The current file's text came from the PDF's layout, with its headings already marked. */
+    private bool $fromLayout = false;
 
     /** Things about the current file the person ingesting it should check. */
     private array $warnings = [];
@@ -227,6 +231,7 @@ class IngestService
         $this->docName = $name;
 
         $this->extractedWith = '';
+        $this->fromLayout    = false;
         $this->warnings      = [];
         $this->chapters      = [];
 
@@ -317,18 +322,20 @@ class IngestService
     {
         $text = $this->normalizeText($this->extractPlainText($path, $ext));
 
-        if ($ext === 'pdf' || in_array($ext, self::IMAGE_EXTS, true)) {
+        // Text read from the layout is already in paragraphs, with its headings marked; guessing
+        // either from the text alone would only undo that.
+        if (!$this->fromLayout && ($ext === 'pdf' || in_array($ext, self::IMAGE_EXTS, true))) {
             $text = LineUnwrapper::unwrap($text);
         }
 
-        $chunks = (new StructureSplitter((int) config('rag.chunk_chars', 400)))->split($text);
+        $chunks = (new StructureSplitter((int) config('rag.chunk_chars', 400), $this->fromLayout))->split($text);
 
         $chunks = array_values(array_filter(
             array_map(fn($chunk) => trim((string) $chunk), $chunks),
             fn(string $chunk) => mb_strlen($chunk, 'UTF-8') >= 10,
         ));
 
-        $outline        = DocumentOutline::parse($text);
+        $outline        = DocumentOutline::parse($text, $this->fromLayout);
         $this->chapters = $outline->chapters();
         $docChars       = array_sum(array_map(fn(string $chunk) => mb_strlen($chunk, 'UTF-8'), $chunks));
 
@@ -401,14 +408,22 @@ class IngestService
     }
 
     /**
-     * Poppler's pdftotext is tried first: it reads fonts the PHP parser returns nothing for, and
-     * needs a fraction of the memory on large files. The PHP parser is the fallback when the
-     * program is not installed.
+     * The PDF is read from its layout with Poppler's pdftohtml (RAG_PDF_READER=layout, the default):
+     * where each piece of text sits, its size and boldness give the paragraphs, headings and table
+     * rows. When that program is missing, fails, or finds no text, pdftotext reads the plain text,
+     * and the PHP parser is the last resort: pdftotext reads fonts the PHP parser returns nothing
+     * for, and needs a fraction of the memory on large files.
      */
     private function extractPdfText(string $path): string
     {
-        $pages = $this->pdftotext($path);
-        $this->extractedWith = 'pdftotext';
+        $pages = config('rag.pdf_reader', 'layout') === 'layout' ? $this->pdftohtml($path) : null;
+        if ($pages !== null) {
+            $this->extractedWith = 'pdftohtml';
+            $this->fromLayout    = true;
+        } else {
+            $pages = $this->pdftotext($path);
+            $this->extractedWith = 'pdftotext';
+        }
 
         if ($pages === null) {
             $pages = array_map(fn($page) => (string) $page->getText(), (new PdfParser())->parseFile($path)->getPages());
@@ -454,7 +469,8 @@ class IngestService
                 continue;
             }
 
-            $merged = $this->withOcrText($own, $read);
+            // What OCR read has the line breaks of the page; the layout text around it has not.
+            $merged = $this->withOcrText($own, $this->fromLayout ? LineUnwrapper::unwrap($read) : $read);
             if ($merged !== $own) {
                 $pages[$number - 1] = $merged;
                 $ocrUsed = true;
@@ -739,6 +755,38 @@ class IngestService
     }
 
     /**
+     * The PDF's text read from its layout, one entry per page, or null when pdftohtml is not
+     * available, could not read the file, or found no text (a scan) — pdftotext is tried then.
+     *
+     * @return string[]|null
+     */
+    private function pdftohtml(string $path): ?array
+    {
+        $binary = trim((string) config('rag.pdftohtml_bin', 'pdftohtml'));
+        if ($binary === '') return null;
+
+        try {
+            // -i leaves the images out; -stdout keeps it from writing files next to the PDF.
+            $result = Process::timeout(300)->run([$binary, '-xml', '-i', '-stdout', '-q', '-enc', 'UTF-8', $path]);
+        } catch (\Throwable $e) {
+            Log::info('IngestService: pdftohtml could not be run, reading the PDF with pdftotext', ['error' => $e->getMessage()]);
+            return null;
+        }
+
+        if (!$result->successful()) {
+            Log::info('IngestService: pdftohtml failed, reading the PDF with pdftotext', ['exit' => $result->exitCode(), 'error' => mb_substr($result->errorOutput(), 0, 300)]);
+            return null;
+        }
+
+        $pages = PdfLayoutReader::pages($result->output());
+        if ($pages === null || trim(implode('', $pages)) === '') {
+            return null;
+        }
+
+        return $pages;
+    }
+
+    /**
      * The PDF's text, one entry per page, or null when pdftotext is not available or could not read the file.
      *
      * @return string[]|null
@@ -843,7 +891,8 @@ class IngestService
         if (substr($text, 0, 3) === "\xEF\xBB\xBF") $text = substr($text, 3);
         $text = str_replace(["\r\n", "\r"], "\n", $text);
         $text = preg_replace('/\x{FEFF}|\x{200B}|\x{200C}|\x{200D}|\x{2060}/u', '', $text);
-        return (string) $text;
+        // "⽰範" from a PDF font is not found by "示範".
+        return CjkCompatibility::normalize((string) $text);
     }
 
     // ── Excel extraction ──────────────────────────────────────────────────────

@@ -6,6 +6,9 @@ namespace Lzhx00\RagCore\TextSplitter;
  * Text taken from a PDF page has a line break wherever the page ran out of width. A line that
  * fills the page and does not end a sentence is joined to the next one, so a sentence is one
  * line again. Short lines (titles, list items, table cells) are left as they are.
+ *
+ * This guesses from the text alone. It is used for OCR and for PDFs read without their layout
+ * (RAG_PDF_READER=text, or when pdftohtml cannot read a file); see PdfLayoutReader.
  */
 final class LineUnwrapper
 {
@@ -23,9 +26,7 @@ final class LineUnwrapper
         $full = $widths[(int) floor((count($widths) - 1) * 0.9)];
         if ($full < 20) return $text;
 
-        // Some documents put a space between a number or Latin word and Chinese ("20 天"), some do
-        // not. A line break at such a place swallowed the space, so the document's habit decides.
-        $spaced = preg_match_all('/[A-Za-z0-9] \p{Han}|\p{Han} [A-Za-z0-9]/u', $text) >= preg_match_all('/[A-Za-z0-9]\p{Han}|\p{Han}[A-Za-z0-9]/u', $text);
+        $spaced = self::spacedStyle($text);
 
         $out = [];
         foreach ($lines as $line) {
@@ -55,8 +56,47 @@ final class LineUnwrapper
         if (!$midSentence && mb_strwidth($previous, 'UTF-8') < $full * self::FULL_LINE) return false;
         if (DocumentOutline::headingLevel($previous) !== null || DocumentOutline::headingLevel($line) !== null) return false;
 
+        // A code or number at the end of one line and another at the start of the next were most
+        // likely broken there on purpose ("文件編號 SPEC-X1-2026" / "PM 12", text in a picture):
+        // a Chinese sentence breaks next to a Chinese character or a punctuation mark.
+        if (self::isCode(self::lastWord($previous)) && self::isCode(self::firstWord($line))) return false;
+
+        // A short line ending in a code or number reads as a label of its own, not the end of a sentence.
+        if (mb_strwidth($line, 'UTF-8') < $full * 0.3 && self::isCode(self::lastWord($line))) return false;
+
         // The next line starts a list item.
         return !preg_match('/^(?:[-•*·‧●○■□]|\d+[.、)）]|[（(]?[一二三四五六七八九十]+[、）)])\s*/u', $line);
+    }
+
+    /** A word with a digit in it, or in capitals: SPEC-X1-2026, 12, PM. */
+    private static function isCode(string $word): bool
+    {
+        return $word !== '' && (preg_match('/\d/', $word) === 1 || preg_match('/^[A-Z][A-Z\-]+$/', $word) === 1);
+    }
+
+    private static function lastWord(string $line): string
+    {
+        return preg_match('/([A-Za-z0-9][A-Za-z0-9.\-\/]*)$/', $line, $m) === 1 ? $m[1] : '';
+    }
+
+    private static function firstWord(string $line): string
+    {
+        return preg_match('/^([A-Za-z0-9][A-Za-z0-9.\-\/]*)/', $line, $m) === 1 ? $m[1] : '';
+    }
+
+    /**
+     * Some documents put a space between a number or Latin word and Chinese ("20 天"), some do
+     * not. A line break at such a place swallowed the space, so the document's habit decides.
+     */
+    public static function spacedStyle(string $text): bool
+    {
+        return preg_match_all('/[A-Za-z0-9] \p{Han}|\p{Han} [A-Za-z0-9]/u', $text) >= preg_match_all('/[A-Za-z0-9]\p{Han}|\p{Han}[A-Za-z0-9]/u', $text);
+    }
+
+    /** Two lines of one sentence as one, spaced the way join() spaces them. */
+    public static function joinLines(string $previous, string $line, bool $spaced): string
+    {
+        return self::join(rtrim($previous), ltrim($line), $spaced);
     }
 
     /**

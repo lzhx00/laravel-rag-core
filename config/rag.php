@@ -75,6 +75,16 @@ return [
     'max_context_chars' => (int) env('RAG_MAX_CONTEXT_CHARS', 2500),
 
     // Document processing
+    // How PDFs are read:
+    //   layout  Poppler's pdftohtml reports where each piece of text sits, its size and boldness.
+    //           Paragraphs, headings (by size or boldness), table rows and two-column pages come
+    //           from that, and headers and footers repeated on every page are left out. A PDF it
+    //           cannot read or finds no text in is read as with "text".
+    //   text    pdftotext's plain text, with headings and line breaks guessed from the text alone.
+    // PDFs ingested before a change here keep their passages until they are ingested again.
+    'pdf_reader'   => env('RAG_PDF_READER', 'layout'),
+    // Path to Poppler's pdftohtml (same package as pdftotext). Empty reads PDFs as with "text".
+    'pdftohtml_bin' => env('PDFTOHTML_BIN', 'pdftohtml'),
     // Path to Poppler's pdftotext, used to read PDFs. If it is missing the PHP parser is used
     // instead, which returns nothing for some fonts and needs far more memory on large files.
     // Set it to an absolute path when the web server's PATH does not include it; empty disables it.

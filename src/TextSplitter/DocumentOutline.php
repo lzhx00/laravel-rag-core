@@ -20,13 +20,17 @@ final class DocumentOutline
 
     private ?int $chapterLevel = null;
 
-    public static function parse(string $text): self
+    /**
+     * @param bool $markdownOnly  only Markdown headings count: for text whose headings were already
+     *                            found from the page layout, where "6.2 kg" alone on a line is a value
+     */
+    public static function parse(string $text, bool $markdownOnly = false): self
     {
         $outline = new self();
         $offset  = 0;
 
         foreach (preg_split('/(?<=\n)/', $text) ?: [] as $line) {
-            $level = self::headingLevel($line);
+            $level = self::headingLevel($line, $markdownOnly);
             if ($level !== null) {
                 $outline->headings[] = ['offset' => $offset, 'level' => $level, 'title' => self::title($line)];
             }
@@ -49,7 +53,7 @@ final class DocumentOutline
     }
 
     /** The heading level of a line (1 is the highest), or null when the line is not a heading. */
-    public static function headingLevel(string $line): ?int
+    public static function headingLevel(string $line, bool $markdownOnly = false): ?int
     {
         $line = trim($line);
         if ($line === '') return null;
@@ -57,6 +61,7 @@ final class DocumentOutline
         if (preg_match('/^(#{1,6})\s+\S/u', $line, $m)) {
             return strlen($m[1]);
         }
+        if ($markdownOnly) return null;
 
         // Everything below is ordinary text that happens to start like a heading unless it is short
         // and does not end the way a sentence does.

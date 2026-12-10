@@ -1,0 +1,171 @@
+<?php
+
+namespace Lzhx00\RagCore\Tests\Unit;
+
+use Lzhx00\RagCore\Ingest\PdfLayoutReader;
+use PHPUnit\Framework\TestCase;
+
+/**
+ * Pages are written the way `pdftohtml -xml -i` describes them: pieces of text with a position,
+ * a size and a font. Body text is 16 high on a 892 × 1262 page.
+ */
+class PdfLayoutReaderTest extends TestCase
+{
+    public function test_lines_of_one_paragraph_are_joined_and_a_wider_gap_starts_the_next(): void
+    {
+        $page = $this->page([
+            [100, 76, '特休假：到職滿 6 個月給 3 天，滿 1 年給 7 天，滿 2 年給'],
+            [129, 76, '10 天。之後每滿 1 年加 1 天。'],
+            // Two blank lines' worth of space: a new paragraph.
+            [190, 76, '病假：一年內合計不超過 30 天。'],
+        ]);
+
+        $this->assertSame(
+            "特休假：到職滿 6 個月給 3 天，滿 1 年給 7 天，滿 2 年給 10 天。之後每滿 1 年加 1 天。\n\n病假：一年內合計不超過 30 天。",
+            $this->read($page)[0],
+        );
+    }
+
+    public function test_pieces_of_one_line_are_put_together_by_position_whatever_their_order(): void
+    {
+        $page = $this->page([
+            [100, 110, '規格書'],
+            [101, 76, '產品'],
+            [100, 150, ' SPEC-X1'],
+        ]);
+
+        $this->assertSame('產品規格書 SPEC-X1', $this->read($page)[0]);
+    }
+
+    public function test_larger_text_and_short_bold_lines_are_headings_with_levels_by_size(): void
+    {
+        $page = $this->page([
+            [60, 76, '員工手冊', 'title'],
+            [120, 76, '第一章 總則', 'bold'],
+            [160, 76, '本手冊適用於全體員工。'],
+            [220, 76, '第二章 請假', 'bold'],
+            [260, 76, '請假需事先申請。'],
+        ]);
+
+        $this->assertSame("# 員工手冊\n\n## 第一章 總則\n\n本手冊適用於全體員工。\n\n## 第二章 請假\n\n請假需事先申請。", $this->read($page)[0]);
+    }
+
+    public function test_numbers_in_the_body_font_are_values_not_headings(): void
+    {
+        // pdftotext gives "6.2 kg" a line of its own, and its shape is that of "1.1 適用範圍".
+        $page = $this->page([
+            [100, 76, '重量'],
+            [140, 76, '6.2 kg'],
+            [180, 76, '1.1 適用範圍', 'bold'],
+            [220, 76, '本規格適用於 X1。'],
+        ]);
+
+        $text = $this->read($page)[0];
+
+        $this->assertStringContainsString("\n6.2 kg\n", "\n{$text}\n");
+        $this->assertStringContainsString('# 1.1 適用範圍', $text);
+        $this->assertStringNotContainsString('# 6.2', $text);
+    }
+
+    public function test_a_wide_gap_inside_a_line_separates_table_cells_and_rows_stay_together(): void
+    {
+        $page = $this->page([
+            [100, 87, '地區'], [100, 395, '膳雜費'], [100, 586, '住宿費上限'],
+            [144, 87, '台灣本島'], [144, 395, '600 元'], [144, 586, '2,800 元'],
+            [188, 87, '日本、韓國'], [188, 395, '3,000 日圓等值'], [188, 586, '4,500 元'],
+        ]);
+
+        $this->assertSame("地區 | 膳雜費 | 住宿費上限\n台灣本島 | 600 元 | 2,800 元\n日本、韓國 | 3,000 日圓等值 | 4,500 元", $this->read($page)[0]);
+    }
+
+    public function test_text_inside_a_picture_stays_apart_from_the_line_above_it(): void
+    {
+        $page = $this->page([
+            [149, 76, '示範科技股份有限公司 產品部 文件編號 SPEC-X1-2026'],
+            [229, 150, 'PM12', 'bold'],
+            [273, 76, 'AirPure X1 是第三代智慧空氣清淨機。'],
+        ]);
+
+        $this->assertSame("示範科技股份有限公司 產品部 文件編號 SPEC-X1-2026\n\nPM12\n\nAirPure X1 是第三代智慧空氣清淨機。", $this->read($page)[0]);
+    }
+
+    public function test_kangxi_radicals_become_ordinary_characters(): void
+    {
+        $this->assertSame('示範科技文件', $this->read($this->page([[100, 76, '⽰範科技⽂件']]))[0]);
+    }
+
+    public function test_headers_and_footers_repeated_on_every_page_and_page_numbers_are_left_out(): void
+    {
+        $pages = [];
+        foreach ([1, 2, 3] as $n) {
+            $pages[] = $this->page([
+                [30, 76, '示範科技 內部文件'],
+                [200, 76, "第 {$n} 頁的內容，說明公司的規定。"],
+                [1220, 420, "- {$n} -"],
+            ]);
+        }
+
+        $this->assertSame(['第 1 頁的內容，說明公司的規定。', '第 2 頁的內容，說明公司的規定。', '第 3 頁的內容，說明公司的規定。'], $this->read(...$pages));
+    }
+
+    public function test_a_page_in_two_columns_is_read_one_column_after_the_other(): void
+    {
+        $left  = '左欄的內文，這一行寫得夠長，佔了半頁寬。';
+        $right = '右欄的內文，這一行寫得夠長，佔了半頁寬。';
+        $rows  = [[60, 76, '雙欄文件的標題', 'title']];
+        for ($i = 0; $i < 6; $i++) {
+            $rows[] = [150 + $i * 29, 60, $left . $i];
+            $rows[] = [150 + $i * 29, 470, $right . $i];
+        }
+
+        $text = $this->read($this->page($rows))[0];
+
+        $this->assertStringStartsWith('# 雙欄文件的標題', $text);
+        $this->assertLessThan(mb_strpos($text, $right . '0'), mb_strpos($text, $left . '5'), 'the whole left column comes first');
+    }
+
+    public function test_a_page_without_text_is_an_empty_page_and_unreadable_xml_is_null(): void
+    {
+        $this->assertSame(['', '示範'], $this->read($this->page([]), $this->page([[100, 76, '示範']])));
+        $this->assertNull(PdfLayoutReader::pages('not xml'));
+    }
+
+    // ── Helpers ───────────────────────────────────────────────────────────────
+
+    /** @param array<int, array{0: int, 1: int, 2: string, 3?: string}> $pieces  [top, left, text, style] */
+    private function page(array $pieces): array
+    {
+        return $pieces;
+    }
+
+    /** @return string[] */
+    private function read(array ...$pages): array
+    {
+        $fonts = [
+            'body'  => ['id' => 0, 'size' => 16, 'family' => 'PingFangTC'],
+            'bold'  => ['id' => 1, 'size' => 16, 'family' => 'PingFangTC-Semibold'],
+            'title' => ['id' => 2, 'size' => 30, 'family' => 'PingFangTC-Semibold'],
+        ];
+
+        $xml = '<?xml version="1.0" encoding="UTF-8"?><!DOCTYPE pdf2xml SYSTEM "pdf2xml.dtd"><pdf2xml producer="poppler">';
+        foreach ($pages as $n => $pieces) {
+            $xml .= '<page number="' . ($n + 1) . '" position="absolute" top="0" left="0" height="1262" width="892">';
+            if ($n === 0) {
+                foreach ($fonts as $font) {
+                    $xml .= "<fontspec id=\"{$font['id']}\" size=\"{$font['size']}\" family=\"{$font['family']}\" color=\"#000000\"/>";
+                }
+            }
+            foreach ($pieces as $piece) {
+                $font   = $fonts[$piece[3] ?? 'body'];
+                $width  = (int) round(mb_strwidth($piece[2], 'UTF-8') * $font['size'] / 2);
+                $height = $font['size'] + 5;
+                $text   = htmlspecialchars($piece[2], ENT_XML1);
+                $xml   .= "<text top=\"{$piece[0]}\" left=\"{$piece[1]}\" width=\"{$width}\" height=\"{$height}\" font=\"{$font['id']}\">"
+                    . (($piece[3] ?? 'body') === 'body' ? $text : "<b>{$text}</b>") . '</text>';
+            }
+            $xml .= '</page>';
+        }
+
+        return PdfLayoutReader::pages($xml . '</pdf2xml>');
+    }
+}
