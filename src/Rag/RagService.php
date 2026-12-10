@@ -562,6 +562,12 @@ class RagService
         $hasMaterial = $usedCount > 0 || $known !== '';
         $body        = $known . ($usedCount > 0 ? $body : '');
 
+        // A record of a file without text holds only its name; without being told, a model asked
+        // to find that file answers that the documents do not mention it.
+        $files = array_filter(array_slice($metas, 0, $usedCount), fn($m) => is_array($m) && ($m['chunk_type'] ?? null) === 'file') !== []
+            ? "標示「檔案：」的資料是沒有文字內容的檔案（例如圖片），只能從檔名判斷內容；問題要找的是這類檔案時，請回答它的檔名，並說明它沒有文字內容。\n"
+            : '';
+
         if ($mode === 'adaptive') {
             $system = $hasMaterial
                 ? "你是一個思維清晰、表達流暢的高階助理。知識庫段落是你的資料來源，但你是用自己的話把事情說清楚，而不是「引用文件」。\n直接切入重點，把核心講完後繼續展開：原因、背後邏輯、影響、注意事項。長度要夠，全程繁體中文，完成後輸出 <END>。"
@@ -576,14 +582,14 @@ class RagService
 
         if ($mode === 'creative') {
             $system = "你是主動型專業助理，允許自由發揮，但不得捏造文件中不存在的具體事實或數據。依文件中的規則與數字計算出來的結果不算捏造，請寫出算式。使用繁體中文，完成後輸出 <END>。";
-            $prompt = $body . "---\n問題：{$q}\n\n請直接作答。\n" . self::ANSWER_LANGUAGE . "\n";
+            $prompt = $body . "---\n問題：{$q}\n\n請直接作答。\n" . $files . self::ANSWER_LANGUAGE . "\n";
             return [$system, $prompt, $usedCount];
         }
 
         // Rules and numbers in the passages may be calculated with: without this, small models refuse
         // "滿 7 年幾天" because no passage says "7 年", or guess.
         $system = "你是專業助理。請**僅依提供的段落資料**回答；段落裡的規則與數字可以拿來計算、推算或比較（例如依年資級距算天數、單價乘以數量），問題裡給的數字（例如時薪、年資）也可以直接代入，請寫出算式；但不得加入段落和問題都沒有的事實或數字。說明依據時，寫出段落標題裡的文件名稱與章節（例如「員工手冊.docx › 第三章 請假規定」），不要寫「段落 1」這類編號。資料不足時請說明「文件中沒有提及此內容」，**不要捏造**。使用繁體中文與 Markdown，**完成後務必輸出 <END>**。";
-        $prompt = $body . "---\n問題：{$q}\n\n請**僅根據上述段落內容作答**，需要時可依段落中的規則計算；若段落沒有足夠資訊可回答或算出，請回答：「文件中沒有提及此內容」。\n" . self::ANSWER_LANGUAGE . "\n";
+        $prompt = $body . "---\n問題：{$q}\n\n請**僅根據上述段落內容作答**，需要時可依段落中的規則計算；若段落沒有足夠資訊可回答或算出，請回答：「文件中沒有提及此內容」。\n" . $files . self::ANSWER_LANGUAGE . "\n";
 
         return [$system, $prompt, $usedCount];
     }

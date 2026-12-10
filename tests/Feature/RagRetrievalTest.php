@@ -120,6 +120,15 @@ class RagRetrievalTest extends TestCase
         $this->assertStringContainsString('不要寫「段落 1」這類編號', $this->messages[0]['content']);
     }
 
+    public function test_the_model_is_told_what_a_record_of_a_file_without_text_is_only_when_one_is_given(): void
+    {
+        [, $prompt] = $this->ask([["檔案：產品情境圖-客廳.jpg\n這個檔案沒有可讀取的文字內容。", 0.9, ['source_file' => '產品情境圖-客廳.jpg', 'chunk_type' => 'file']]]);
+        $this->assertStringContainsString('請回答它的檔名', $prompt);
+
+        [, $prompt] = $this->ask([['一般段落', 0.9]]);
+        $this->assertStringNotContainsString('請回答它的檔名', $prompt);
+    }
+
     public function test_with_keyword_search_off_only_similarity_decides(): void
     {
         config(['rag.keyword_search' => false]);
