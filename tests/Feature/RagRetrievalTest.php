@@ -129,6 +129,17 @@ class RagRetrievalTest extends TestCase
         $this->assertStringNotContainsString('請回答它的檔名', $prompt);
     }
 
+    public function test_an_answer_naming_a_file_without_text_counts_as_found_even_if_it_opens_with_a_refusal(): void
+    {
+        $record = [["檔案：產品情境圖-客廳.jpg\n這個檔案沒有可讀取的文字內容。", 0.9, ['source_file' => '產品情境圖-客廳.jpg', 'chunk_type' => 'file']]];
+
+        $this->ask($record, reply: "文件中沒有提及此內容。\n\n檔案：產品情境圖-客廳.jpg，沒有文字內容。<END>");
+        $this->assertTrue($this->answer->found);
+
+        $this->ask($record, reply: '文件中沒有提及此內容。<END>');
+        $this->assertFalse($this->answer->found);
+    }
+
     public function test_with_keyword_search_off_only_similarity_decides(): void
     {
         config(['rag.keyword_search' => false]);

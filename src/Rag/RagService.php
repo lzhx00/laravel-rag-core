@@ -186,6 +186,14 @@ class RagService
         // Only at the start: "…共有三章。文件中沒有提及其他章節。" is an answer, not a refusal.
         $notMentioned = preg_match('/文件中?(?:沒有|未|並未|並沒有)提及/u', mb_substr($text, 0, 40, 'UTF-8')) === 1;
 
+        // A file without text was found when the answer names it, even if the model opened with
+        // "文件中沒有提及此內容" because the record holds no content.
+        foreach ($sources as $source) {
+            if ($notMentioned && ($source->metadata['chunk_type'] ?? null) === 'file' && $source->file !== '' && str_contains($text, $source->file)) {
+                $notMentioned = false;
+            }
+        }
+
         return new RagAnswer($text, $sources, $sources !== [] && !$notMentioned);
     }
 
@@ -565,7 +573,7 @@ class RagService
         // A record of a file without text holds only its name; without being told, a model asked
         // to find that file answers that the documents do not mention it.
         $files = array_filter(array_slice($metas, 0, $usedCount), fn($m) => is_array($m) && ($m['chunk_type'] ?? null) === 'file') !== []
-            ? "標示「檔案：」的資料是沒有文字內容的檔案（例如圖片），只能從檔名判斷內容；問題要找的是這類檔案時，請回答它的檔名，並說明它沒有文字內容。\n"
+            ? "標示「檔案：」的資料是沒有文字內容的檔案（例如圖片），只能從檔名判斷內容；問題要找的是這類檔案時，請回答它的檔名，並說明它沒有文字內容，不要回答「文件中沒有提及此內容」。\n"
             : '';
 
         if ($mode === 'adaptive') {

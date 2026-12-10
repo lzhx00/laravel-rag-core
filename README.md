@@ -298,7 +298,7 @@ $answer->toArray(); // 轉成陣列，方便回傳 JSON
 | `text` | 內容 |
 | `similarity` | 和問題的相似度 |
 | `scope` | 這筆資料的範圍：`passage` 單一段落、`document` 整份文件、`section` 整個章節、`neighbours` 前後幾段、`verified_answer` 之前確認過的答案 |
-| `metadata` | 入庫時存的其他欄位。`metadata['chunk_type']` 是 `file` 時，代表找到的是沒有文字的檔案，只有檔名（介面可以改顯示檔案或縮圖） |
+| `metadata` | 入庫時存的其他欄位。`metadata['chunk_type']` 是 `file` 時，代表找到的是沒有文字的檔案，只有檔名（介面可以改顯示檔案或縮圖）。交給模型的資料裡有這種紀錄時，提示詞會告訴模型回答檔名；答案提到了這個檔名，`found` 就是 `true` |
 
 要顯示答案的出處，請用 `sources`。模型自己在答案裡寫的出處不一定正確。
 
