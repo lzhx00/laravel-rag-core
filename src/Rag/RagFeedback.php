@@ -18,20 +18,30 @@ class RagFeedback
 {
     public function __construct(private VerifiedAnswers $verified) {}
 
-    /** The answer was right. Similar questions will be given it as their first reference. */
-    public function markCorrect(int $id, ?string $note = null): RagQuery
+    /**
+     * The answer was right. Similar questions will be given it as their first reference.
+     *
+     * @param string|null $question  the question to find it by, when the recorded one is a poor key: a
+     *                               follow-up such as "那要多久？" that says nothing on its own, or a
+     *                               rewrite that went wrong. Null keeps the question as it was asked.
+     */
+    public function markCorrect(int $id, ?string $note = null, ?string $question = null): RagQuery
     {
-        return $this->judge($id, RagQuery::CORRECT, null, $note);
+        return $this->judge($id, RagQuery::CORRECT, null, $note, $question);
     }
 
-    /** The answer was wrong, and this is the right one. Similar questions will be given the correction. */
-    public function correct(int $id, string $answer, ?string $note = null): RagQuery
+    /**
+     * The answer was wrong, and this is the right one. Similar questions will be given the correction.
+     *
+     * @param string|null $question  as for markCorrect()
+     */
+    public function correct(int $id, string $answer, ?string $note = null, ?string $question = null): RagQuery
     {
         if (trim($answer) === '') {
             throw new InvalidArgumentException('The corrected answer is empty. Use markWrong() when there is no right answer to record.');
         }
 
-        return $this->judge($id, RagQuery::CORRECTED, trim($answer), $note);
+        return $this->judge($id, RagQuery::CORRECTED, trim($answer), $note, $question);
     }
 
     /** The answer was wrong. It is kept for review and never reused. */
@@ -46,7 +56,7 @@ class RagFeedback
         return $this->judge($id, null, null, null);
     }
 
-    private function judge(int $id, ?string $verdict, ?string $corrected, ?string $note): RagQuery
+    private function judge(int $id, ?string $verdict, ?string $corrected, ?string $note, ?string $question = null): RagQuery
     {
         $query = RagQuery::find($id);
         if ($query === null) {
@@ -55,6 +65,12 @@ class RagFeedback
 
         $wasStored  = in_array($query->verdict, [RagQuery::CORRECT, RagQuery::CORRECTED], true);
         $willStore  = in_array($verdict, [RagQuery::CORRECT, RagQuery::CORRECTED], true);
+        $question   = $willStore && trim((string) $question) !== '' ? trim((string) $question) : null;
+
+        // Written only when there is something to write or clear, so a project that has not run the
+        // migration adding the column can still give feedback without a key question.
+        $changes = ($question !== null || $query->verified_question !== null) ? ['verified_question' => $question] : [];
+        $query->forceFill($changes);
 
         // The question's vector is stored before the record says "confirmed". If the embedding
         // model or the vector DB is down, this throws and the record is left as it was, rather
@@ -63,7 +79,7 @@ class RagFeedback
             $this->verified->put($query);
         }
 
-        $query->update([
+        $query->update($changes + [
             'verdict'          => $verdict,
             'corrected_answer' => $corrected,
             'note'             => $note,

@@ -75,7 +75,7 @@ php artisan migrate
 php artisan rag:install
 ```
 
-`migrate` 會建立 `rag_queries` 資料表，用來存問答記錄。沒跑的話還是可以問答，只是不會有記錄編號，也就沒辦法回報答案對錯。
+`migrate` 會建立 `rag_queries` 資料表，用來存問答記錄。從舊版升級時也要再跑一次 `migrate`（0.3.0 加了 `verified_question` 欄位）。沒跑的話還是可以問答，只是不會有記錄編號，也就沒辦法回報答案對錯。
 
 `rag:install` 會建立放文件用的資料夾 `storage/app/documents`。
 
@@ -346,8 +346,18 @@ $feedback->retract($answer->id);                          // 取消先前的回�
 
 被回報為答對、或是補上正確答案的問答，之後有人問到類似的問題時，系統會優先拿它來參考。
 
+預設是拿當時的問題去配對。當時的問題不適合拿來配對時（例如追問「那要多久？」本身沒有主詞，或是專案改寫追問時改壞了），可以另外指定一個問題：
+
+```php
+$feedback->markCorrect($answer->id, question: '新進人員的試用期多久？');
+$feedback->correct($answer->id, '試用期三個月。', question: '新進人員的試用期多久？');
+```
+
+指定的問題存在 `rag_queries.verified_question`，原本的問題照樣留在 `question`。之後再回報一次而沒有指定，就回到用原本的問題配對。
+
 - 怎樣才算「類似」，用 `RAG_VERIFIED_MIN_SCORE` 調整，數字越高越嚴格。
 - 問題裡的代碼不一樣就不算類似。問 E-101 的時候，不會拿 E-205 的答案來用。
+- 問題裡的數字不一樣也不算類似。問「滿 8 年」的時候，不會拿「滿 7 年」的答案來用。「7」和「七年」的「七」算同一個數字，「13,500」和「13500」也是。只有一邊有數字也不算（例如「2026 年中秋節」和「中秋節」），寧可這次不參考，也不要拿錯答案。
 - 文件更新或刪除之後，當初根據那份文件確認的答案會自動停用，避免沿用舊資料。再回報一次就會恢復。
 - 套件不管是誰回報的，呼叫了就算數。誰可以回報、要不要先審核，請在自己的專案裡控管。
 
@@ -415,6 +425,7 @@ try {
 | `--answer="正確答案"` | `rag:feedback` | 答錯了，並補上正確答案 |
 | `--retract` | `rag:feedback` | 取消先前的回報 |
 | `--note="備註"` | `rag:feedback` | 附上備註 |
+| `--question="問題"` | `rag:feedback` | 搭配 `--correct` 或 `--answer`：用這個問題配對，不用當時的問題 |
 
 `rag:feedback` 的 `--correct`、`--wrong`、`--answer`、`--retract` 一次只能用一個。
 

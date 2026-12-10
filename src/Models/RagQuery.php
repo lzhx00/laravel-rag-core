@@ -15,6 +15,7 @@ use Illuminate\Database\Eloquent\Model;
  * @property bool        $found
  * @property string|null $verdict           correct | corrected | wrong
  * @property string|null $corrected_answer
+ * @property string|null $verified_question  the question a confirmed answer is found by, when one was given
  * @property string|null $note
  * @property array|null  $sources
  * @property array|null  $source_files
@@ -50,6 +51,14 @@ class RagQuery extends Model
     public function isVerified(): bool
     {
         return in_array($this->verdict, [self::CORRECT, self::CORRECTED], true) && $this->stale_at === null;
+    }
+
+    /** The question a confirmed answer is found by: the one given when it was confirmed, else the one asked. */
+    public function verifiedQuestion(): string
+    {
+        $given = trim((string) $this->verified_question);
+
+        return $given !== '' ? $given : (string) $this->question;
     }
 
     /** The answer to use for this question: the correction when there is one. */

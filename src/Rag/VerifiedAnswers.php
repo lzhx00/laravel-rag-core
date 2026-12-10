@@ -33,8 +33,8 @@ class VerifiedAnswers
     {
         $this->vectorDb->add($this->vectorDb->getOrCreateCollection(self::collectionFor($query->collection)), [[
             'id'        => $query->id,
-            'text'      => $query->question,
-            'embedding' => $this->llm->embed($query->question),
+            'text'      => $query->verifiedQuestion(),
+            'embedding' => $this->llm->embed($query->verifiedQuestion()),
             'metadata'  => ['query_id' => $query->id, 'source_files' => $query->source_files ?? []],
         ]]);
     }
@@ -75,10 +75,9 @@ class VerifiedAnswers
                 if ($similarity < $minScore || !isset($meta['query_id'])) continue;
 
                 $record = RagQuery::verified($collection)->find($meta['query_id']);
-                // Two questions that name different codes are different questions, however alike they read.
-                if ($record === null || self::codes($record->question) !== self::codes($question)) continue;
+                if ($record === null || !self::sameSpecifics($record->verifiedQuestion(), $question)) continue;
 
-                $found[] = ['id' => $record->id, 'question' => $record->question, 'answer' => $record->verifiedAnswer(), 'similarity' => $similarity];
+                $found[] = ['id' => $record->id, 'question' => $record->verifiedQuestion(), 'answer' => $record->verifiedAnswer(), 'similarity' => $similarity];
                 if (count($found) >= $limit) break;
             }
 
@@ -130,6 +129,83 @@ class VerifiedAnswers
         }
 
         return $stale->count();
+    }
+
+    /**
+     * Two questions that name different codes or different numbers are different questions, however
+     * alike they read: "特休假滿 8 年有幾天？" scores 0.90 against "特休假滿 7 年有幾天？" with bge-m3.
+     *
+     * The numbers have to be the same set. A number only one of them has ("2026 年中秋節" against
+     * "中秋節") also keeps them apart: that costs a confirmed answer the question could have used,
+     * where letting it through could hand a question the answer to another.
+     */
+    public static function sameSpecifics(string $a, string $b): bool
+    {
+        return self::codes($a) === self::codes($b) && self::numbers($a) === self::numbers($b);
+    }
+
+    /** Han numerals written before a unit, or after 第 or 滿, count as numbers: "七年", "第三章", "滿十". */
+    private const HAN_NUMBER = '/(?<=第|滿)[零〇一二兩三四五六七八九十百千]+|[零〇一二兩三四五六七八九十百千]+(?=\s*(?:個月|小時|公里|公斤|公分|年|個|天|日|月|週|周|次|時|分|秒|歲|人|名|位|元|塊|晚|夜|樓|層|倍|成|折|號|項|條|章|節|台|臺|件|張|份|頁|坪|點))/u';
+
+    /**
+     * The numbers a question names, as values: "13,500" and "13500" are one number, and so are
+     * "7" and "七" (when written before a unit). Digits inside a code count with the code.
+     *
+     * @return string[]  sorted
+     */
+    private static function numbers(string $text): array
+    {
+        $text = mb_convert_kana($text, 'n', 'UTF-8');   // full-width digits
+        $text = (string) preg_replace('/\b[A-Z]{1,10}-?\d{2,10}[A-Z]{0,10}(?:-\d{1,10})?\b/iu', ' ', $text);
+
+        preg_match_all('/\d+(?:,\d{3})*(?:\.\d+)?/u', $text, $m);
+        $numbers = array_map(fn(string $n) => self::plain(str_replace(',', '', $n)), $m[0]);
+
+        // A lone 一 is mostly "a" or "per", not a count: "病假一年可以請幾天" asks what "病假最多能請幾天" asks.
+        preg_match_all(self::HAN_NUMBER, $text, $m);
+        foreach ($m[0] as $han) {
+            $value = $han === '一' ? null : self::hanValue($han);
+            if ($value !== null) $numbers[] = (string) $value;
+        }
+
+        $numbers = array_values(array_unique($numbers));
+        sort($numbers);
+
+        return $numbers;
+    }
+
+    /** "007" is 7, "2.50" is 2.5. */
+    private static function plain(string $number): string
+    {
+        if (str_contains($number, '.')) {
+            $number = rtrim(rtrim($number, '0'), '.');
+        }
+
+        $number = ltrim($number, '0');
+
+        return $number === '' || $number[0] === '.' ? '0' . $number : $number;
+    }
+
+    /** 七 → 7, 十七 → 17, 二十五 → 25, 一百二十 → 120, 兩千 → 2000; null for what is not a number. */
+    private static function hanValue(string $han): ?int
+    {
+        $digits = ['零' => 0, '〇' => 0, '一' => 1, '二' => 2, '兩' => 2, '三' => 3, '四' => 4, '五' => 5, '六' => 6, '七' => 7, '八' => 8, '九' => 9];
+        $units  = ['十' => 10, '百' => 100, '千' => 1000];
+
+        $total   = 0;
+        $pending = null;
+        foreach (mb_str_split($han, 1, 'UTF-8') as $char) {
+            if (isset($digits[$char])) {
+                $pending = $digits[$char];
+            } elseif (isset($units[$char])) {
+                $total  += ($pending ?? 1) * $units[$char];
+                $pending = null;
+            } else {
+                return null;
+            }
+        }
+
+        return $total + ($pending ?? 0);
     }
 
     /** @return string[]  identifiers such as FN-1108 or E-101, upper case, sorted */

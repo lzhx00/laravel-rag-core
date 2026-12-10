@@ -131,6 +131,48 @@ class RagFeedbackTest extends TestCase
         $this->assertSame([['query_id' => $id]], $this->deleted['kb__verified']);
     }
 
+    public function test_an_answer_can_be_confirmed_under_a_better_question_than_the_one_asked(): void
+    {
+        // A follow-up rewritten badly: confirmed under it, the answer would never be found again.
+        $id = $this->rag()->query('滿 1 年給 7 天，滿 3 年給 14 天，滿 7 年是幾天？', 'kb')->id;
+
+        $row = $this->feedback()->markCorrect($id, null, ' 特休假滿 7 年有幾天？ ');
+
+        $this->assertSame('特休假滿 7 年有幾天？', $row->verified_question);
+        $this->assertSame('特休假滿 7 年有幾天？', $row->verifiedQuestion());
+        $this->assertSame('滿 1 年給 7 天，滿 3 年給 14 天，滿 7 年是幾天？', $row->question, 'what was asked is kept');
+        $this->assertSame('特休假滿 7 年有幾天？', $this->added['kb__verified'][0]['text']);
+
+        // And it is what the next question is shown.
+        $this->similar = [[$id, 0.95]];
+        $this->rag()->query('工作滿七年特休有幾天', 'kb');
+        $this->assertStringContainsString("問：特休假滿 7 年有幾天？\n答：全年三十天。", $this->prompt);
+    }
+
+    public function test_a_correction_takes_a_question_too_and_judging_again_without_one_goes_back_to_the_asked_question(): void
+    {
+        $id = $this->rag()->query('那要多久？', 'kb')->id;
+
+        $this->feedback()->correct($id, '試用期三個月。', null, '新進人員試用期多久？');
+        $this->assertSame('新進人員試用期多久？', $this->added['kb__verified'][0]['text']);
+
+        $row = $this->feedback()->markCorrect($id);
+        $this->assertNull($row->verified_question);
+        $this->assertSame('那要多久？', $this->added['kb__verified'][1]['text']);
+
+        $this->feedback()->markCorrect($id, null, '新進人員試用期多久？');
+        $this->assertNull($this->feedback()->markWrong($id)->verified_question, 'a wrong answer is found by nothing');
+    }
+
+    public function test_feedback_without_a_question_still_works_before_the_new_column_is_migrated(): void
+    {
+        $id = $this->rag()->query('病假可以請幾天？', 'kb')->id;
+        Schema::table('rag_queries', fn($table) => $table->dropColumn('verified_question'));
+
+        $this->assertSame('correct', $this->feedback()->markCorrect($id)->verdict);
+        $this->assertSame('病假可以請幾天？', $this->added['kb__verified'][0]['text']);
+    }
+
     public function test_feedback_on_an_unknown_id_or_with_an_empty_correction_is_an_error(): void
     {
         try {
@@ -184,6 +226,23 @@ class RagFeedbackTest extends TestCase
 
         $this->rag()->query('e-101 這個故障碼怎麼處理', 'kb');
         $this->assertStringContainsString('答：更換吸嘴濾芯。', $this->prompt);
+    }
+
+    public function test_questions_naming_different_numbers_are_different_questions(): void
+    {
+        $id = $this->confirmed('特休假滿 7 年有幾天？', '17 天。');
+        $this->similar = [[$id, 0.896]];   // what "特休假滿 8 年有幾天？" scored against it with bge-m3
+
+        foreach (['特休假滿 8 年有幾天？', '特休假滿 6 年有幾天？', '特休假有幾天？'] as $question) {
+            $this->rag()->query($question, 'kb');
+            $this->assertStringNotContainsString('人工確認', $this->prompt, $question);
+        }
+
+        // The same number written another way is the same question.
+        foreach (['工作滿七年可以休幾天特休？', '我到職 7 年了，特休幾天？'] as $question) {
+            $this->rag()->query($question, 'kb');
+            $this->assertStringContainsString('答：17 天。', $this->prompt, $question);
+        }
     }
 
     public function test_a_confirmed_answer_alone_is_enough_to_answer_from(): void
@@ -358,6 +417,11 @@ class RagFeedbackTest extends TestCase
             ->expectsOutputToContain("#{$id} is now corrected")
             ->assertSuccessful();
         $this->assertSame('全年三十天。', RagQuery::find($id)->verifiedAnswer());
+
+        $this->artisan('rag:feedback', ['id' => $id, '--correct' => true, '--question' => '病假一年最多幾天？'])
+            ->expectsOutputToContain('found by: 病假一年最多幾天？')
+            ->assertSuccessful();
+        $this->assertSame('病假一年最多幾天？', RagQuery::find($id)->verifiedQuestion());
 
         $this->artisan('rag:feedback', ['id' => $id])->expectsOutputToContain('exactly one of')->assertFailed();
         $this->artisan('rag:feedback', ['id' => 999, '--wrong' => true])->expectsOutputToContain('no recorded answer with id 999')->assertFailed();

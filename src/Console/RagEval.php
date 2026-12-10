@@ -207,7 +207,7 @@ class RagEval extends Command
     private function fromConfirmedAnswers(string $collection): array
     {
         return RagQuery::verified($collection)->orderBy('id')->get()->map(fn(RagQuery $query) => [
-            'question'  => $query->question,
+            'question'  => $query->verifiedQuestion(),
             'confirmed' => $query->verifiedAnswer(),
             'files'     => $query->source_files ?? [],
         ])->all();
