@@ -103,7 +103,8 @@ class RagRetrievalTest extends TestCase
 
         // Still no facts from outside the passages.
         $this->ask([['段落', 0.9]], ['mode' => 'strict']);
-        $this->assertStringContainsString('不得加入段落沒有的事實或數字', $this->messages[0]['content']);
+        $this->assertStringContainsString('不得加入段落和問題都沒有的事實或數字', $this->messages[0]['content']);
+        $this->assertStringContainsString('問題裡給的數字', $this->messages[0]['content']);
     }
 
     public function test_passages_are_labelled_by_document_and_section_so_the_answer_cites_what_a_reader_can_see(): void
