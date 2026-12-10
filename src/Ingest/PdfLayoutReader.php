@@ -73,8 +73,11 @@ final class PdfLayoutReader
                 $regionLines = $this->lines($region);
 
                 // Where the region's full lines end: a line that stops well short of it ended on purpose.
+                // Only a fairly wide line shows where full lines end; on a page of short lines
+                // ("型號：X1", "重量：6.2 kg") none of them is full.
                 $plain = array_filter($regionLines, fn(array $l) => count($l['cells']) === 1) ?: $regionLines;
-                $edge  = $plain === [] ? 0.0 : max(array_column($plain, 'right'));
+                $wide  = array_filter($plain, fn(array $l) => $l['right'] - $l['left'] >= 0.35 * $page['width']);
+                $edge  = $wide === [] ? INF : max(array_column($wide, 'right'));
                 foreach ($regionLines as $l) {
                     $lines[$number][] = $l + ['edge' => $edge];
                 }

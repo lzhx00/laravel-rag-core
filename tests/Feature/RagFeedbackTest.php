@@ -256,6 +256,8 @@ class RagFeedbackTest extends TestCase
         $this->assertTrue($same('三百零五元', '305 元'));
         $this->assertTrue($same('滿一年有幾天', '滿1年有幾天'));
         $this->assertTrue($same('病假一年可以請幾天？', '病假最多能請幾天'));
+        $this->assertTrue($same('預算10萬元能買幾台', '預算十萬元能買幾台'));
+        $this->assertTrue($same('萬一天氣不好怎麼辦', '天氣不好怎麼辦'));
     }
 
     public function test_feedback_works_for_a_strict_model_before_the_new_column_is_migrated(): void

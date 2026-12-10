@@ -162,10 +162,18 @@ class VerifiedAnswers
         $text = mb_convert_kana($text, 'n', 'UTF-8');   // full-width digits
         $text = (string) preg_replace('/\b[A-Z]{1,10}-?\d{2,10}[A-Z]{0,10}(?:-\d{1,10})?\b/iu', ' ', $text);
 
-        preg_match_all('/\d+(?:,\d{3})*(?:\.\d+)?/u', $text, $m);
-        $numbers = array_map(fn(string $n) => self::plain(str_replace(',', '', $n)), $m[0]);
+        // "10萬" is the number "十萬" is.
+        preg_match_all('/(\d+(?:,\d{3})*(?:\.\d+)?)\s*(萬|億)?/u', $text, $m, PREG_SET_ORDER);
+        $numbers = array_map(fn(array $n) => self::plain(match ($n[2] ?? '') {
+            '萬'    => (string) round((float) str_replace(',', '', $n[1]) * 10_000, 4),
+            '億'    => (string) round((float) str_replace(',', '', $n[1]) * 100_000_000, 4),
+            default => str_replace(',', '', $n[1]),
+        }), $m);
 
-        preg_match_all('/(第|滿)?\s*([' . self::HAN_DIGITS . ']+)(?=\s*' . self::HAN_UNIT . ')|(第|滿)\s*([' . self::HAN_DIGITS . ']+)/u', $text, $m, PREG_SET_ORDER);
+        // A run of Han numerals never starts right after a digit (the 萬 of "10萬" is taken above),
+        // nor with 萬 or 億 ("萬一" is "in case").
+        $run = '(?<![\d' . self::HAN_DIGITS . '])(?!萬|億)([' . self::HAN_DIGITS . ']+)';
+        preg_match_all('/(第|滿)?\s*' . $run . '(?=\s*' . self::HAN_UNIT . ')|(第|滿)\s*' . $run . '/u', $text, $m, PREG_SET_ORDER);
         foreach ($m as $match) {
             $marked = ($match[1] ?? '') !== '' || ($match[3] ?? '') !== '';
             $han    = ($match[2] ?? '') !== '' ? $match[2] : $match[4];

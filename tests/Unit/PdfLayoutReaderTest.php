@@ -146,6 +146,13 @@ class PdfLayoutReaderTest extends TestCase
         );
     }
 
+    public function test_a_page_of_short_label_lines_keeps_each_on_its_own(): void
+    {
+        $page = $this->page([[100, 76, '型號：X1'], [129, 76, '重量：6.2 kg'], [158, 76, '顏色：白色']]);
+
+        $this->assertSame("型號：X1\n\n重量：6.2 kg\n\n顏色：白色", $this->read($page)[0]);
+    }
+
     public function test_two_headings_one_under_the_other_stay_two_and_unnumbered_ones_rank_with_the_numbered(): void
     {
         $page = $this->page([
