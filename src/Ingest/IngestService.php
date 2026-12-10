@@ -22,6 +22,7 @@ use Illuminate\Support\Facades\Process;
 use Illuminate\Support\Str;
 use Lzhx00\RagCore\Exceptions\CollectionNotFoundException;
 use Lzhx00\RagCore\Exceptions\DocumentException;
+use Lzhx00\RagCore\Exceptions\NoTextException;
 use Lzhx00\RagCore\Exceptions\RagException;
 use Lzhx00\RagCore\Exceptions\ServiceException;
 
@@ -248,6 +249,21 @@ class IngestService
             $items = in_array($ext, ['xls', 'xlsx'], true)
                 ? $this->buildExcelItems($path)
                 : $this->buildTextItems($path, $ext);
+
+            $items = array_values(array_filter(
+                array_map(fn(array $item) => array_merge($item, ['text' => trim((string) ($item['text'] ?? ''))]), $items),
+                fn(array $item) => $item['text'] !== '',
+            ));
+
+            if ($items === []) {
+                throw new NoTextException("No usable content extracted from {$name}");
+            }
+        } catch (NoTextException $e) {
+            if (!config('rag.index_files_without_text', true)) throw $e;
+
+            // Found by its name, rather than not at all.
+            $this->warnings[] = $e->getMessage() . '. Only its name was stored, so it can be found by name (RAG_INDEX_FILES_WITHOUT_TEXT).';
+            $items = [$this->fileItem($name)];
         } catch (RagException $e) {
             throw $e;
         } catch (\Throwable $e) {
@@ -255,17 +271,19 @@ class IngestService
             throw new DocumentException("{$name} could not be read: " . $e->getMessage(), 0, $e);
         }
 
-        if (empty($items)) {
-            throw new DocumentException("No usable content extracted from {$name}");
+        $fileOnly = ($items[0]['meta']['chunk_type'] ?? '') === 'file';
+
+        if (!$fileOnly && config('rag.outline', true) && !in_array($ext, ['xls', 'xlsx'], true) && ($outline = $this->outlineItem($name, $items)) !== null) {
+            $items[] = $outline;
         }
 
-        $items = array_values(array_filter(
-            array_map(fn(array $item) => array_merge($item, ['text' => trim((string) ($item['text'] ?? ''))]), $items),
-            fn(array $item) => $item['text'] !== '',
-        ));
-
-        if (config('rag.outline', true) && !in_array($ext, ['xls', 'xlsx'], true) && ($outline = $this->outlineItem($name, $items)) !== null) {
-            $items[] = $outline;
+        // The file's name is often the best clue to what is in it ("產品情境圖-客廳.jpg"). It is added
+        // to what is embedded, not to the stored text.
+        $title = $this->nameForSearch($name);
+        foreach ($items as $i => $item) {
+            if ($title !== '' && !$fileOnly && ($item['meta']['chunk_type'] ?? '') !== 'doc_outline') {
+                $items[$i]['embed_text'] = $title . "\n" . ($item['embed_text'] ?? $item['text']);
+            }
         }
 
         // 2. Embedding. Every passage has to succeed, or nothing is stored.
@@ -313,7 +331,7 @@ class IngestService
             }
         }
 
-        return new IngestResult($name, $collection, $written, $replaced, $this->warnings);
+        return new IngestResult($name, $collection, $written, $replaced, $this->warnings, $fileOnly);
     }
 
     // ── Text extraction ───────────────────────────────────────────────────────
@@ -374,6 +392,22 @@ class IngestService
         }
 
         return $items;
+    }
+
+    /** A file without text, stored so that it can be found by its name. */
+    private function fileItem(string $name): array
+    {
+        return [
+            'text'       => "檔案：{$name}\n這個檔案沒有可讀取的文字內容（例如沒有文字的圖片），只能依檔名找到。",
+            'embed_text' => $this->nameForSearch($name) . "\n" . $name,
+            'meta'       => ['chunk_type' => 'file'],
+        ];
+    }
+
+    /** "產品情境圖-客廳.jpg" as words: 產品情境圖 客廳. */
+    private function nameForSearch(string $name): string
+    {
+        return trim((string) preg_replace('/[\s\-_.]+/u', ' ', pathinfo($name, PATHINFO_FILENAME)));
     }
 
     /**
@@ -439,7 +473,7 @@ class IngestService
 
         if ($this->ocr instanceof NoOcr) {
             if (trim($text) === '') {
-                throw new DocumentException(
+                throw new NoTextException(
                     $this->docName . ' contains no text that can be read. It is probably a scan (pages stored as images), which needs OCR, '
                     . 'and OCR is turned off. Set OCR_DRIVER to "vision" or "tesseract" to read it.'
                 );
@@ -567,7 +601,7 @@ class IngestService
     private function extractImageText(string $path): string
     {
         if ($this->ocr instanceof NoOcr) {
-            throw new DocumentException(
+            throw new NoTextException(
                 $this->docName . ' is an image, which needs OCR, and OCR is turned off. Set OCR_DRIVER to "vision" or "tesseract" to read it.'
             );
         }
@@ -581,7 +615,7 @@ class IngestService
             $this->warnings[] = 'the OCR model stopped before the end of the image, so text is missing';
         }
         if (trim($result->text) === '') {
-            throw new DocumentException('OCR (' . $this->ocr->name() . ') found no text in ' . $this->docName);
+            throw new NoTextException('OCR (' . $this->ocr->name() . ') found no text in ' . $this->docName);
         }
 
         return $result->text;
@@ -621,7 +655,7 @@ class IngestService
         }
 
         if ($texts === []) {
-            throw new DocumentException('OCR (' . $this->ocr->name() . ') found no text in ' . $this->docName);
+            throw new NoTextException('OCR (' . $this->ocr->name() . ') found no text in ' . $this->docName);
         }
 
         return implode("\n\n", $texts);

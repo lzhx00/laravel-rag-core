@@ -9,7 +9,8 @@
 
 - 把 PDF、Word、Excel、純文字檔切成段落、轉成向量，存進 Qdrant。開啟 OCR 之後，圖檔和掃描檔也能處理。
 - 根據這些文件回答問題，並告訴你答案是從哪份文件、哪個章節來的。
-- 找資料時向量和關鍵字並用。問題裡有料號、表單編號這類代碼時，含有該代碼的段落會排在最前面。
+- 找資料時向量和關鍵字並用，檔名也算在內。問題裡有料號、表單編號這類代碼時，含有該代碼的段落會排在最前面。
+- 讀不到任何文字的檔案（沒有字的圖片、空白的掃描檔）會存一筆只有檔名的紀錄，還是可以用檔名找到。
 - 每次問答都會留記錄，可以回報答案對或錯。確認過的答案，之後遇到類似的問題會優先參考。
 - 可以用自己準備的題庫，檢查系統答得對不對、有沒有找到該找的資料。
 
@@ -31,7 +32,8 @@
 2. 照標題和段落切開，每段大約 400 字。標題是看 Markdown 標題、Word 的標題樣式、PDF 的字級和粗體，以及中文文件常見的編號（第一章、第二節、一、（一）、1.1）來判斷的。文件裡如果都沒有這些，就在段落或句子結尾依長度切。
 3. 記下每一段在文件裡的順序，以及它屬於哪個章節。
 4. 有章節的文件會多存一段「目錄」，內容是各章節的名稱。
-5. 轉成向量，寫進 Qdrant。
+5. 轉成向量，寫進 Qdrant。轉向量時，每一段前面會加上檔名（去掉副檔名，`-`、`_` 換成空格）和所在的章節，所以問「客廳的產品情境圖」也找得到「產品情境圖-客廳.jpg」。存起來的內文不變。
+6. 讀不到任何文字的檔案，改存一筆「檔案紀錄」：內容只有檔名，`chunk_type` 是 `file`，入庫照樣成功，但會附上警告。設 `RAG_INDEX_FILES_WITHOUT_TEXT=false` 就改回入庫失敗。
 
 入庫只會用到 embedding 模型，不需要聊天模型。
 
@@ -52,7 +54,7 @@
 ### 查詢流程
 
 1. 請模型從問題裡挑出關鍵字（只挑問題裡原本就有的詞），另外用規則找出代碼（料號、表單編號這類）。
-2. 分兩路找資料：一路只看向量相似度；另一路先篩出內文含有關鍵字的段落，再從中挑最相似的。
+2. 分兩路找資料：一路只看向量相似度；另一路先篩出內文或檔名含有關鍵字的段落，再從中挑最相似的。
 3. 兩路的結果合併後排序：含有代碼的排最前面，接著看命中幾個關鍵字，最後才比相似度。
 4. 排在前面的幾段如果都來自同一份文件，就把整份短文件或整個章節一起交給模型。問題是「有哪些」「列出」這類時，給的範圍會更大。
 5. 之前有人確認過類似問題的答案，就把那個答案放在最前面。
@@ -220,6 +222,7 @@ public function store(Request $request, IngestService $ingest)
     $result->passages;   // 存了幾段
     $result->replaced;   // 換掉了幾段舊的
     $result->warnings;   // 可能有缺漏的地方，例如 OCR 有某一頁沒讀到字
+    $result->fileOnly;   // true：讀不到任何文字，只存了一筆檔名紀錄
 }
 ```
 
@@ -289,6 +292,7 @@ $answer->toArray(); // 轉成陣列，方便回傳 JSON
 | `text` | 內容 |
 | `similarity` | 和問題的相似度 |
 | `scope` | 這筆資料的範圍：`passage` 單一段落、`document` 整份文件、`section` 整個章節、`neighbours` 前後幾段、`verified_answer` 之前確認過的答案 |
+| `metadata` | 入庫時存的其他欄位。`metadata['chunk_type']` 是 `file` 時，代表找到的是沒有文字的檔案，只有檔名（介面可以改顯示檔案或縮圖） |
 
 要顯示答案的出處，請用 `sources`。模型自己在答案裡寫的出處不一定正確。
 
@@ -385,7 +389,7 @@ $feedback->correct($answer->id, '試用期三個月。', question: '新進人員
 
 | 例外 | 什麼時候會遇到 |
 |---|---|
-| `DocumentException` | 文件本身不能用：格式不支援、檔案損壞、讀不出內容，或是掃描檔但沒有開 OCR |
+| `DocumentException` | 文件本身不能用：格式不支援、檔案損壞。讀不到任何文字（包括沒開 OCR 的圖檔和掃描檔）時，只有 `RAG_INDEX_FILES_WITHOUT_TEXT=false` 才會丟出它的子類別 `NoTextException`，否則照常入庫一筆檔名紀錄 |
 | `ServiceException` | 模型或 Qdrant 連不上、逾時，或回了錯誤 |
 | `CollectionNotFoundException` | 查詢、列出文件或移除文件時，指定的 collection 不存在 |
 | `CollectionBusyException` | 這個 collection 正在入庫 |
@@ -495,6 +499,7 @@ try {
 |---|---|---|
 | `RAG_CHUNK_CHARS` | 400 | 每一段大約切成幾個字 |
 | `RAG_OUTLINE` | true | 要不要替有章節的文件多存一段目錄 |
+| `RAG_INDEX_FILES_WITHOUT_TEXT` | true | 讀不到任何文字的檔案，要不要存一筆只有檔名的紀錄。關掉的話這種檔案會入庫失敗 |
 | `EXCEL_ROW_MAX_CHARS` | 1500 | Excel 每一列最多保留幾個字 |
 | `EXCEL_SUMMARY_MAX_CHARS` | 2000 | Excel 每張工作表的摘要最多幾個字 |
 | `RAG_INGEST_LOCK_WAIT` | 10 | 同一個 collection 有別的入庫在跑時，最多等幾秒 |
@@ -544,7 +549,7 @@ php artisan rag:eval --collection=hr_docs --file=questions.json
 
 | `OCR_DRIVER` | 做法 | 需要準備 |
 |---|---|---|
-| `none`（預設） | 不做 OCR。圖檔和整份掃描的 PDF 會拒絕入庫，並說明原因；PDF 只有部分頁面沒有文字時照常入庫，並在 `warnings` 列出是哪幾頁 | 不需要 |
+| `none`（預設） | 不做 OCR。圖檔和整份掃描的 PDF 只存一筆檔名紀錄，並在 `warnings` 說明要開 OCR 才讀得到內容（`RAG_INDEX_FILES_WITHOUT_TEXT=false` 時改成拒絕入庫）；PDF 只有部分頁面沒有文字時照常入庫，並在 `warnings` 列出是哪幾頁 | 不需要 |
 | `vision` | 用視覺模型辨識，預設是 `glm-ocr`。比較準，但一頁要幾十秒 | 模型服務上要有 OCR 模型；建議裝 PHP 的 `gd` 擴充 |
 | `tesseract` | 用本機的 Tesseract。一頁幾秒，但錯字比較多 | 安裝 Tesseract 和 `chi_tra` 語言檔。另外有 `osd` 語言檔（通常會跟著 Tesseract 一起裝好）時，橫放或上下顛倒的頁會先轉正再辨識；沒有的話照原樣辨識，並在 `warnings` 提醒 |
 | 類別名稱 | 用自己寫的引擎，實作 `Lzhx00\RagCore\Ocr\OcrEngine` 即可 | 看引擎而定 |

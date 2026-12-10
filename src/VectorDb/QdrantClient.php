@@ -188,8 +188,11 @@ class QdrantClient implements VectorDbInterface
         }
 
         // Without a full-text index Qdrant's text match is a case-sensitive substring test, which
-        // is what Chinese needs (no word boundaries to tokenise on).
-        $filter = ['should' => array_map(fn(string $needle) => ['key' => '_text', 'match' => ['text' => $needle]], $needles)];
+        // is what Chinese needs (no word boundaries to tokenise on). The file name counts too.
+        $filter = ['should' => array_merge(
+            array_map(fn(string $needle) => ['key' => '_text', 'match' => ['text' => $needle]], $needles),
+            array_map(fn(string $needle) => ['key' => 'source_file', 'match' => ['text' => $needle]], $needles),
+        )];
         if (!empty($extraWhere)) {
             $filter['must'] = $this->buildQdrantFilter($extraWhere)['must'];
         }

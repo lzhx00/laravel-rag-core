@@ -40,6 +40,9 @@ class QdrantClientTest extends TestCase
                 'should' => [
                     ['key' => '_text', 'match' => ['text' => '請假']],
                     ['key' => '_text', 'match' => ['text' => '核准']],
+                    // A passage of a file named for what is asked counts too.
+                    ['key' => 'source_file', 'match' => ['text' => '請假']],
+                    ['key' => 'source_file', 'match' => ['text' => '核准']],
                 ],
                 'must' => [['key' => 'source_file', 'match' => ['value' => 'a.txt']]],
             ]);
@@ -53,7 +56,7 @@ class QdrantClientTest extends TestCase
         (new QdrantClient())->queryByKeywords('kb', ['Usb', '線'], [0.1, 0.2], 5);
 
         Http::assertSent(function (Request $request) {
-            return array_column(array_column($request->data()['filter']['should'], 'match'), 'text') === ['Usb', 'USB', 'usb'];
+            return array_column(array_column($request->data()['filter']['should'], 'match'), 'text') === ['Usb', 'USB', 'usb', 'Usb', 'USB', 'usb'];
         });
     }
 

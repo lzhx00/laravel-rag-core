@@ -23,7 +23,8 @@ interface VectorDbInterface
     ): array;
 
     /**
-     * The passages closest to the embedding among those whose text contains one of the keywords.
+     * The passages closest to the embedding among those whose text, or whose file name
+     * (source_file), contains one of the keywords.
      *
      * @param  string[]            $keywords
      * @param  array<int,float>    $queryEmbedding

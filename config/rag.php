@@ -137,6 +137,11 @@ return [
     'excel_summary_max_chars' => (int) env('EXCEL_SUMMARY_MAX_CHARS', 2000),
     'excel_row_max_chars'     => (int) env('EXCEL_ROW_MAX_CHARS', 1500),
 
+    // A file in which no text is found (a picture without text, a blank scan, an image with OCR
+    // off) is stored as one record holding only its name, so it can still be found by name; the
+    // ingest succeeds with a warning and IngestResult::$fileOnly set. Off: such a file fails.
+    'index_files_without_text' => (bool) env('RAG_INDEX_FILES_WITHOUT_TEXT', true),
+
     // Store one extra passage per document listing its chapters.
     'outline' => (bool) env('RAG_OUTLINE', true),
 

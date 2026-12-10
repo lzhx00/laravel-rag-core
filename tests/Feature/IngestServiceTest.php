@@ -521,6 +521,7 @@ class IngestServiceTest extends TestCase
 
     public function test_a_pdf_without_any_text_is_reported_as_needing_ocr(): void
     {
+        config(['rag.index_files_without_text' => false]);
         Process::fake(['*' => Process::result("\f\f\f")]);
 
         $this->expectExceptionMessageMatches('/scan\.pdf contains no text.*OCR/');
@@ -760,16 +761,59 @@ class IngestServiceTest extends TestCase
 
     public function test_an_image_file_is_rejected_with_a_reason_when_ocr_is_off(): void
     {
+        config(['rag.index_files_without_text' => false]);
         $this->expectExceptionMessageMatches('/notice\.png is an image, which needs OCR.*OCR_DRIVER/');
 
         $this->ingest($this->document('notice.png', 'image bytes'));
     }
 
-    public function test_an_image_with_no_text_in_it_is_not_ingested(): void
+    public function test_an_image_with_no_text_in_it_is_not_ingested_when_files_without_text_are_turned_off(): void
     {
+        config(['rag.index_files_without_text' => false]);
         $this->expectExceptionMessageMatches('/found no text in photo\.png/');
 
         $this->ingest($this->document('photo.png', 'image bytes'), ocr: $this->ocr(fn() => new OcrResult("  \n")));
+    }
+
+    public function test_a_file_without_text_is_stored_by_its_name_with_a_warning(): void
+    {
+        $added = $this->ingest($this->document('產品情境圖-客廳.jpg', 'image bytes'), ocr: $this->ocr(fn() => new OcrResult("  \n")));
+
+        $this->assertCount(1, $added);
+        $this->assertSame('file', $added[0]['metadata']['chunk_type']);
+        $this->assertStringContainsString('產品情境圖-客廳.jpg', $added[0]['text']);
+        $this->assertTrue($this->result->fileOnly);
+        $this->assertMatchesRegularExpression('/found no text in 產品情境圖-客廳\.jpg\. Only its name was stored/', $this->result->warnings[0]);
+    }
+
+    public function test_an_image_and_a_scan_with_ocr_off_are_stored_by_their_names_too(): void
+    {
+        $this->ingest($this->document('notice.png', 'image bytes'));
+        $this->assertTrue($this->result->fileOnly);
+        $this->assertStringContainsString('needs OCR', $this->result->warnings[0]);
+
+        Process::fake(['*' => Process::result("\f\f\f")]);
+        $added = $this->ingest($this->document('scan.pdf', '%PDF-1.4 image only'));
+        $this->assertSame('file', $added[0]['metadata']['chunk_type']);
+        $this->assertStringContainsString('contains no text', $this->result->warnings[0]);
+    }
+
+    public function test_a_document_with_text_is_not_marked_file_only_and_its_name_is_embedded_with_each_passage(): void
+    {
+        $embedded = [];
+        $llm = Mockery::mock(LLMClient::class);
+        $llm->shouldReceive('embedModel')->andReturn('test-embed');
+        $llm->shouldReceive('embedMany')->andReturnUsing(function (array $texts) use (&$embedded) {
+            $embedded = array_merge($embedded, $texts);
+
+            return array_fill(0, count($texts), [0.1, 0.2]);
+        });
+
+        $added = $this->ingest($this->document('請假_規定-2026.txt', '病假全年以三十天為限，超過三天要附醫療證明。'), $llm);
+
+        $this->assertFalse($this->result->fileOnly);
+        $this->assertSame('病假全年以三十天為限，超過三天要附醫療證明。', $added[0]['text'], 'the stored text is unchanged');
+        $this->assertSame("請假 規定 2026\n病假全年以三十天為限，超過三天要附醫療證明。", $embedded[0]);
     }
 
     public function test_a_failed_embedding_batch_is_retried_one_text_at_a_time(): void
@@ -879,7 +923,7 @@ class IngestServiceTest extends TestCase
 
         $second = $added[1];
         $this->assertStringStartsWith('病假全年', $second['text'], 'the stored text is the document as written');
-        $this->assertContains("員工手冊 › 第一章 請假\n" . $second['text'], $embedded);
+        $this->assertContains("guide\n員工手冊 › 第一章 請假\n" . $second['text'], $embedded);
     }
 
     public function test_lines_a_pdf_page_broke_in_mid_sentence_are_joined(): void
