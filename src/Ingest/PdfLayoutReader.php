@@ -429,7 +429,11 @@ final class PdfLayoutReader
 
     // ── Paragraphs and headings ──────────────────────────────────────────────
 
-    /** The usual distance from one line of a paragraph to the next. */
+    /**
+     * The distance from one line of a paragraph to the next: the smallest seen between body lines,
+     * not the most common one. In a document of one-line paragraphs (a Word handbook) the most
+     * common distance is the one between paragraphs.
+     */
     private function usualPitch(array $lines): float
     {
         $pitches = [];
@@ -438,16 +442,13 @@ final class PdfLayoutReader
                 [$a, $b] = [$pageLines[$i - 1], $pageLines[$i]];
                 $pitch   = $b['top'] - $a['top'];
                 if (count($a['cells']) === 1 && count($b['cells']) === 1 && abs($a['size'] - $this->bodySize) < 0.15 * $this->bodySize
-                    && $pitch > 0 && $pitch < 2.5 * $this->bodySize) {
+                    && $pitch >= $this->bodySize && $pitch < 2.5 * $this->bodySize) {
                     $pitches[] = $pitch;
                 }
             }
         }
-        if ($pitches === []) return 1.5 * $this->bodySize;
 
-        sort($pitches);
-
-        return $pitches[intdiv(count($pitches), 2)];
+        return $pitches === [] ? 1.5 * $this->bodySize : min($pitches);
     }
 
     /**

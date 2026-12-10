@@ -469,6 +469,34 @@ class IngestServiceTest extends TestCase
         $this->assertDoesNotMatchRegularExpression('/[\x{2F00}-\x{2FDF}]/u', $text);
     }
 
+    public function test_a_word_processor_export_keeps_its_one_line_paragraphs_apart(): void
+    {
+        // Exported from Pages: nearly every paragraph is one line, so the most common distance between
+        // lines is the one between paragraphs.
+        $this->requireProgram('pdftohtml');
+
+        $added = $this->ingest(dirname(__DIR__) . '/Fixtures/pdf/員工手冊-Pages匯出.pdf');
+        $text  = implode("\n", array_column($added, 'text'));
+
+        $this->assertStringContainsString("連續 3 天以上需附醫療證明。\n\n事假：一年內合計不超過 14 天，不給薪。", $text);
+        $this->assertStringContainsString('滿 3 年給 14 天，滿 5 年給 15 天，之後每滿 1 年加 1 天', $text, 'a wrapped line is still joined');
+        $this->assertStringContainsString('## 第三章 請假規定', $text);
+    }
+
+    public function test_a_scan_whose_text_layer_pdftohtml_does_not_report_is_read_with_pdftotext(): void
+    {
+        // Tesseract writes its text layer invisibly; pdftohtml reports the page without any text.
+        Process::fake([
+            'pdftohtml *' => Process::result('<?xml version="1.0"?><pdf2xml><page number="1" height="1262" width="892"></page></pdf2xml>'),
+            '*'           => Process::result("AirPure X1 安裝說明，將主機放在平穩的地面，四周至少保留 30 公分空間。\f"),
+        ]);
+
+        $added = $this->ingest($this->document('scan-with-text.pdf', '%PDF-1.4'), ocr: $this->ocr(fn() => $this->fail('OCR was used')));
+
+        $this->assertSame('pdftotext', $added[0]['metadata']['extract_engine']);
+        $this->assertStringContainsString('四周至少保留 30 公分空間', $added[0]['text']);
+    }
+
     public function test_the_plain_text_reader_can_be_chosen_and_still_keeps_codes_on_separate_lines_apart(): void
     {
         $this->requireProgram('pdftotext');
