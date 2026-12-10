@@ -26,7 +26,8 @@
         "phpunit/phpunit": "^11.5.50"
     },
     "suggest": {
-        "ext-gd": "Lets the vision OCR driver scale large images down before sending them."
+        "ext-gd": "Lets the vision OCR driver scale large images down before sending them.",
+        "ext-intl": "Lets ingest turn CJK compatibility ideographs (U+F900 to U+FAFF) from PDF fonts into ordinary characters."
     },
     "autoload": {
         "psr-4": {

@@ -65,7 +65,7 @@
 
 | 項目 | 需求 | 說明 |
 |---|---|---|
-| PHP | 8.2 以上 | 要有 `curl`、`json`、`mbstring` |
+| PHP | 8.2 以上 | 要有 `curl`、`json`、`mbstring`。建議裝 `intl`：PDF 字型裡的相容漢字（U+F900 起那一區）要靠它轉回一般漢字 |
 | Laravel | 12 | |
 | Qdrant | 1.10 以上 | 目前只支援這個向量資料庫 |
 | 模型服務 | 相容 OpenAI API | 用來跑下面兩種模型，Ollama、vLLM、LM Studio、OpenAI 都可以。兩種模型可以放在同一個服務，也可以分開 |
