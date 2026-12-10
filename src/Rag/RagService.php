@@ -574,7 +574,7 @@ class RagService
 
         // Rules and numbers in the passages may be calculated with: without this, small models refuse
         // "滿 7 年幾天" because no passage says "7 年", or guess.
-        $system = "你是專業助理。請**僅依提供的段落資料**回答；段落裡的規則與數字可以拿來計算、推算或比較（例如依年資級距算天數、單價乘以數量），請寫出依據的段落與算式；但不得加入段落沒有的事實或數字。資料不足時請說明「文件中沒有提及此內容」，**不要捏造**。使用繁體中文與 Markdown，**完成後務必輸出 <END>**。";
+        $system = "你是專業助理。請**僅依提供的段落資料**回答；段落裡的規則與數字可以拿來計算、推算或比較（例如依年資級距算天數、單價乘以數量），請寫出算式；但不得加入段落沒有的事實或數字。說明依據時，寫出段落標題裡的文件名稱與章節（例如「員工手冊.docx › 第三章 請假規定」），不要寫「段落 1」這類編號。資料不足時請說明「文件中沒有提及此內容」，**不要捏造**。使用繁體中文與 Markdown，**完成後務必輸出 <END>**。";
         $prompt = $body . "---\n問題：{$q}\n\n請**僅根據上述段落內容作答**，需要時可依段落中的規則計算；若段落沒有足夠資訊可回答或算出，請回答：「文件中沒有提及此內容」。\n" . self::ANSWER_LANGUAGE . "\n";
 
         return [$system, $prompt, $usedCount];
@@ -590,7 +590,9 @@ class RagService
             $m     = is_array($metas[$i] ?? null) ? $metas[$i] : [];
             $title = $m['title'] ?? (($m['source_file'] ?? '未知來源') . (($m['section'] ?? '') !== '' ? " › {$m['section']}" : ''));
             $text  = (string) ($docs[$i] ?? '');
-            $chunk = "### 段落 " . ($used + 1) . "：{$title}\n{$text}\n\n";
+            // Labelled by where it comes from, not by a number: a model cites what it is shown, and
+            // "段落 3" means nothing to someone reading the answer.
+            $chunk = "### 出處：{$title}\n{$text}\n\n";
             if (mb_strlen($buf . $chunk, 'UTF-8') > $maxChars) break;
             $buf .= $chunk;
             $used++;

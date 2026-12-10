@@ -106,6 +106,19 @@ class RagRetrievalTest extends TestCase
         $this->assertStringContainsString('不得加入段落沒有的事實或數字', $this->messages[0]['content']);
     }
 
+    public function test_passages_are_labelled_by_document_and_section_so_the_answer_cites_what_a_reader_can_see(): void
+    {
+        [, $prompt] = $this->ask([
+            ['特休假：滿 1 年給 7 天。', 0.9, ['source_file' => '員工手冊.docx', 'section' => '第三章 請假規定']],
+            ['住宿費上限 2,800 元。', 0.8, ['source_file' => '差旅辦法.pdf']],
+        ]);
+
+        $this->assertStringContainsString("### 出處：員工手冊.docx › 第三章 請假規定\n特休假：滿 1 年給 7 天。", $prompt);
+        $this->assertStringContainsString("### 出處：差旅辦法.pdf\n住宿費上限 2,800 元。", $prompt);
+        $this->assertDoesNotMatchRegularExpression('/段落\s*\d/u', $prompt);
+        $this->assertStringContainsString('不要寫「段落 1」這類編號', $this->messages[0]['content']);
+    }
+
     public function test_with_keyword_search_off_only_similarity_decides(): void
     {
         config(['rag.keyword_search' => false]);
@@ -130,7 +143,7 @@ class RagRetrievalTest extends TestCase
 
         [, $prompt] = $this->ask($hits, ['top_k' => 3]);
 
-        $this->assertSame(3, substr_count($prompt, '### 段落'));
+        $this->assertSame(3, substr_count($prompt, '### 出處：'));
         $this->assertStringContainsString('第3名的段落', $prompt);
         $this->assertStringNotContainsString('第4名的段落', $prompt);
     }
@@ -142,7 +155,7 @@ class RagRetrievalTest extends TestCase
 
         [, $prompt] = $this->ask($hits);
 
-        $this->assertSame(2, substr_count($prompt, '### 段落'));
+        $this->assertSame(2, substr_count($prompt, '### 出處：'));
     }
 
     // ── Small-to-big ──────────────────────────────────────────────────────────
@@ -161,7 +174,7 @@ class RagRetrievalTest extends TestCase
             ],
         );
 
-        $this->assertStringContainsString("### 段落 1：handbook.pdf（全文）\n特別休假：每年七天。\n\n病假：全年三十天。\n\n事假：全年十四天。", $prompt);
+        $this->assertStringContainsString("### 出處：handbook.pdf（全文）\n特別休假：每年七天。\n\n病假：全年三十天。\n\n事假：全年十四天。", $prompt);
         $this->assertSame(1, substr_count($prompt, '病假：全年三十天。'), 'the passage is not repeated after the document');
         $this->assertStringNotContainsString('章節：', $prompt);
         $this->assertSame([['source_file' => 'handbook.pdf']], $this->fetched);
@@ -178,8 +191,8 @@ class RagRetrievalTest extends TestCase
             ],
         );
 
-        $this->assertStringContainsString("### 段落 1：handbook.pdf › 第二章 請假（整節）\n特別休假：每年七天。\n\n病假：全年三十天。", $prompt);
-        $this->assertStringContainsString('### 段落 2：doc.txt', $prompt);
+        $this->assertStringContainsString("### 出處：handbook.pdf › 第二章 請假（整節）\n特別休假：每年七天。\n\n病假：全年三十天。", $prompt);
+        $this->assertStringContainsString('### 出處：doc.txt', $prompt);
         $this->assertSame([['source_file' => 'handbook.pdf', 'section_ids' => [2]]], $this->fetched);
     }
 
@@ -207,7 +220,7 @@ class RagRetrievalTest extends TestCase
 
         [, $prompt] = $this->ask([[$passage(15), 0.8, $this->placed('deck.pdf', 15, 90000, [3], '第三章')]], question: '有哪些注意事項？', stored: $stored);
 
-        $this->assertStringContainsString('### 段落 1：deck.pdf › 第三章（前後文）', $prompt);
+        $this->assertStringContainsString('### 出處：deck.pdf › 第三章（前後文）', $prompt);
         // 4,800 of the 6,000 characters: the best passage and seven on each side, in document order.
         $inPrompt = array_values(array_filter(range(0, 29), fn(int $i) => str_contains($prompt, "第{$i}段：")));
         $this->assertSame(range(8, 22), $inPrompt);
@@ -408,11 +421,11 @@ class RagRetrievalTest extends TestCase
         $hits = array_map(fn(int $i) => ["第{$i}名的段落", 1 - $i / 10], range(1, 8));
 
         [, $prompt] = $this->ask($hits, new QueryOptions(topK: 3));
-        $this->assertSame(3, substr_count($prompt, '### 段落'));
+        $this->assertSame(3, substr_count($prompt, '### 出處：'));
 
         // What a form sends for a field left empty.
         [, $prompt] = $this->ask($hits, ['top_k' => null, 'min_score' => '']);
-        $this->assertSame(8, substr_count($prompt, '### 段落'));
+        $this->assertSame(8, substr_count($prompt, '### 出處：'));
     }
 
     /**
