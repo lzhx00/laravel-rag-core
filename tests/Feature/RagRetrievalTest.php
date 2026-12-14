@@ -101,6 +101,14 @@ class RagRetrievalTest extends TestCase
             $this->assertStringContainsString('算式', $system, $mode);
         }
 
+        // Calculating only with stated rules: no inferring, no examples nobody asked for.
+        $this->ask([['段落', 0.9]], ['mode' => 'strict']);
+        $this->assertStringNotContainsString('推算', $this->messages[0]['content']);
+        $this->assertStringContainsString('只能套用段落明確寫出的規則', $this->messages[0]['content']);
+        $this->assertStringContainsString('不要自己舉例', $this->messages[0]['content']);
+        $this->ask([['段落', 0.9]], ['mode' => 'creative']);
+        $this->assertStringContainsString('不能把兩件不同的事當成同一件事', $this->messages[0]['content']);
+
         // Still no facts from outside the passages.
         $this->ask([['段落', 0.9]], ['mode' => 'strict']);
         $this->assertStringContainsString('不得加入段落和問題都沒有的事實或數字', $this->messages[0]['content']);
