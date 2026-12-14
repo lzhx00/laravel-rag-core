@@ -194,6 +194,11 @@ class RagEval extends Command
         }
 
         foreach ($cases as $i => $case) {
+            // An empty "not" entry would be found in every answer.
+            if (is_array($case) && array_filter((array) ($case['not'] ?? []), fn($item) => !is_string($item) || trim($item) === '') !== []) {
+                $this->error('Question ' . ($i + 1) . " in {$path} has an empty or non-text entry in \"not\".");
+                return null;
+            }
             $unanswerable = is_array($case) && ($case['found'] ?? true) === false;
             if (!is_array($case) || !is_string($case['question'] ?? null) || !is_array($case['expect'] ?? null) || ($case['expect'] === [] && !$unanswerable)) {
                 $this->error('Question ' . ($i + 1) . " in {$path} needs \"question\" and a non-empty \"expect\" list (or \"found\": false).");

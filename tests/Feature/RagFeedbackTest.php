@@ -508,6 +508,12 @@ class RagFeedbackTest extends TestCase
             ->expectsOutputToContain('Passed: 1/2')
             ->assertFailed();
 
+        // An empty entry would be in every answer.
+        File::put($file, json_encode([['question' => '病假可以請幾天？', 'expect' => ['三十'], 'not' => ['']]], JSON_UNESCAPED_UNICODE));
+        $this->artisan('rag:eval', ['--collection' => 'kb', '--file' => $file])
+            ->expectsOutputToContain('empty or non-text entry in "not"')
+            ->assertFailed();
+
         File::delete($file);
     }
 
