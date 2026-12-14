@@ -491,6 +491,26 @@ class RagFeedbackTest extends TestCase
         $this->assertSame(0, RagQuery::count(), 'evaluation runs are not recorded');
     }
 
+    public function test_eval_fails_an_answer_that_contains_what_it_must_not(): void
+    {
+        $this->app->instance(VectorDbInterface::class, $this->db());
+        $this->app->instance(LLMClient::class, $this->llm());
+
+        $file = base_path('storage/framework/testing/questions.json');
+        File::put($file, json_encode([
+            // The answer is "全年三十天。": right, but it says "全年", which this case forbids.
+            ['question' => '病假可以請幾天？', 'expect' => ['三十'], 'not' => ['全年']],
+            ['question' => '病假可以請幾天？', 'expect' => ['三十'], 'not' => ['例如']],
+        ], JSON_UNESCAPED_UNICODE));
+
+        $this->artisan('rag:eval', ['--collection' => 'kb', '--file' => $file])
+            ->expectsOutputToContain('contains what it must not: 全年')
+            ->expectsOutputToContain('Passed: 1/2')
+            ->assertFailed();
+
+        File::delete($file);
+    }
+
     public function test_eval_handles_questions_the_documents_do_not_answer_and_writes_its_results(): void
     {
         $this->app->instance(VectorDbInterface::class, $this->db(passages: []));

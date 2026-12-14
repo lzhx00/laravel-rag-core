@@ -538,6 +538,7 @@ php artisan rag:eval --collection=hr_docs --file=questions.json
 | `expect` | 答案裡一定要出現的文字 |
 | `found` | 寫 `false` 代表文件裡本來就沒有答案，系統應該要回答找不到 |
 | `evidence` | 要答對這一題，模型必須看到的原文片段。搭配 `--retrieval` 使用 |
+| `not` | 答案裡不能出現的文字，例如題目沒問卻自己舉的例子、沒有根據的推論用語 |
 
 | 選項 | 作用 |
 |---|---|

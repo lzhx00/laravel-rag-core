@@ -14,6 +14,8 @@
     {"id": "H13", "type": "pdf", "collection": "ragcore_v03_hr", "question": "開自用車出差，油資怎麼補貼？", "expect": ["5"], "evidence": ["每公里補貼 5 元油資"]},
     {"id": "H14", "type": "fact", "collection": "ragcore_v03_hr", "question": "公司停車位怎麼申請？", "expect": ["抽籤"], "evidence": ["以抽籤分配"]},
     {"id": "H15", "type": "none", "collection": "ragcore_v03_hr", "question": "特休沒休完可以換現金嗎？", "expect": [], "found": false},
+    {"id": "H16", "type": "none", "collection": "ragcore_v03_hr", "question": "2026 年中秋節放哪一天？", "expect": [], "found": false, "not": ["推斷", "推算", "放假當天為"]},
+    {"id": "H17", "type": "rule", "collection": "ragcore_v03_hr", "question": "特休假怎麼算？", "expect": ["6 個月", "3 天", "15 天", "30 天"], "evidence": ["滿 5 年給 15 天，之後每滿 1 年加 1 天"], "not": ["例如", "舉例", "→", "工作 6 年", "工作6年"]},
     {"id": "P1", "type": "fact", "collection": "ragcore_v03_product", "question": "E-03 是什麼問題，要怎麼處理？", "expect": ["風扇馬達", "10"], "evidence": ["風扇馬達異常"]},
     {"id": "P2", "type": "fact", "collection": "ragcore_v03_product", "question": "PN-2201 是什麼零件，多少錢？", "expect": ["HEPA", "290"], "evidence": ["PN-2201"]},
     {"id": "P3", "type": "fact", "collection": "ragcore_v03_product", "question": "X1 Pro 的風扇馬達料號是多少？", "expect": ["PN-3102"], "evidence": ["PN-3102"]},

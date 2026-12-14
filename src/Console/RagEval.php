@@ -12,7 +12,7 @@ class RagEval extends Command
 {
     protected $signature = 'rag:eval
                             {--collection= : Vector DB collection name (default: VECTOR_COLLECTION)}
-                            {--file= : JSON file of questions: [{"question": "...", "expect": ["text the answer must contain", ...]}, ...]; "found": false marks a question the documents do not answer}
+                            {--file= : JSON file of questions: [{"question": "...", "expect": ["text the answer must contain", ...]}, ...]; "not": [...] lists text it must not contain; "found": false marks a question the documents do not answer}
                             {--output= : Write every question, answer and verdict to this JSON file}
                             {--top-k= : Most passages given to the model (default: RAG_TOP_K)}
                             {--judge : For confirmed answers: also ask the chat model whether the new answer agrees}
@@ -216,13 +216,18 @@ class RagEval extends Command
     /** Spacing is ignored: "3,200 元" and "3,200元" are the same answer. */
     private function missingText(RagAnswer $answer, array $case): ?string
     {
+        $squash    = fn(string $text) => (string) preg_replace('/\s+/u', '', $text);
+        $text      = $squash($answer->text);
+        $forbidden = array_values(array_filter((array) ($case['not'] ?? []), fn($item) => str_contains($text, $squash((string) $item))));
+        if ($forbidden !== []) {
+            return 'contains what it must not: ' . implode('、', $forbidden);
+        }
+
         // A question the documents do not answer passes when the answer says so.
         if (($case['found'] ?? true) === false) {
             return $answer->found ? 'the documents do not answer this, but an answer was given' : null;
         }
 
-        $squash  = fn(string $text) => (string) preg_replace('/\s+/u', '', $text);
-        $text    = $squash($answer->text);
         $missing = array_values(array_filter($case['expect'], fn($item) => !str_contains($text, $squash((string) $item))));
 
         return $missing === [] ? null : 'missing: ' . implode('、', $missing);
